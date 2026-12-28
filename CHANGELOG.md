@@ -1,4 +1,7 @@
-#### Unreleased
+#### Changelog 1.2.8-mcp13 - 29-12-2026
+- module.prop 作者改为 Jacker（安装后模块列表显示；README/致谢上游出处保留）
+- versionCode 新方案 YYYYMMDDNN 生效：2026122901（大于 mcp12 本地包 20261239 与 Release 20261228），module.prop 为唯一真源，release workflow 只校验不改写
+
 - chore(release): versionCode 统一为 YYYYMMDDNN（日期+当日序号，10 位单调），module.prop 为唯一真源；release workflow 只校验 tag=version、格式与大于上个 Release 的 code，不再按日期写回更小的值，update.json 用同一 code；debug workflow 不再改 versionCode。mcp12 已发布不重发（本地包 20261239、Release 20261228），下一版 2026122901 起步
 - chore(release): changelog 自动生成认 -mcpN 后缀 tag 并排除 ci/Delete/chore(release) 维护提交；新增 docs/RELEASE_NOTES.md（发布步骤与手填格式）
 - docs: 同步远端 README 用户改名与 Release 写回的 CHANGELOG 段，避免 snapshot 覆盖

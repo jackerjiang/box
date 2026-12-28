@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp12（versionCode 20261239）。
+> 状态截至 1.2.8-mcp13（versionCode 2026122901）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -22,12 +22,12 @@
   release workflow 只校验（tag=version、格式、>上个 tag 的
   code）不改写，update.json 用同一值；debug 不改 code。过渡：
   mcp12 本地包 20261239、Release zip/update.json 20261228 不重发，
-  下一版 `2026122901` 起大于两者。细节见 `docs/RELEASE_NOTES.md`。
+  mcp13 起 `2026122901` 大于两者，方案生效。细节见 `docs/RELEASE_NOTES.md`。
 - 上一已交付包：`box-1.2.8-mcp11.zip`（规则类型归一化），真机
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp12.zip`（match_rule 自动补 IP/端口默认值）：
+- 当前包 `box-1.2.8-mcp13.zip`（作者改为 Jacker、versionCode 新方案生效）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -335,7 +335,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp12）
+## 10. 演进记录（mcp1–mcp13）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -350,12 +350,13 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp9 | 37 | 维护工具 update_subscription/update_geo/update_cnip；match_rule 逻辑组合 + RULE-SET 本地求值 | `a7e79d4f` |
 | mcp10 | 37 | mrs 二进制规则集本地解析（domain/ipcidr） | 以交付消息为准 |
 | mcp11 | 37 | 规则类型归一化（API 形式→配置形式） | `63411630` |
-| mcp12 | 37 | match_rule 自动补 port/network/解析 IP（assumptions 透明列出，fake-ip 不采用） | 以交付消息为准（当前） |
+| mcp12 | 37 | match_rule 自动补 port/network/解析 IP（assumptions 透明列出，fake-ip 不采用） | 以交付消息为准 |
+| mcp13 | 37 | module.prop 作者改为 Jacker；versionCode YYYYMMDDNN 方案生效（2026122901） | 以交付消息为准（当前） |
 
 ⚠️ 已取代哈希警告：mcp3 曾多次重打包
 （`4d61cb98`、`7c0e1f5d`、`b2bdfa8f`、`ffa0ebc8`、`1ebcf110`），
 其中 `ffa0ebc8` 曾刷入真机、`1ebcf110` 未刷入即被 mcp4 取代；
-mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp12
+mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp13
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态
