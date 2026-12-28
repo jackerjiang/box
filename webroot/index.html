@@ -271,11 +271,16 @@ var STATUS_CMD = [
   'p=$(cat /data/adb/box/run/mcp.pid 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "mcp_running=true"; else echo "mcp_running=false"; fi',
   'j=$("$M/tailscale/tailscale" --socket=/data/adb/box/run/tailscaled.sock status --json 2>/dev/null)',
   // awk -F splits on every occurrence, so $2 is the text after the FIRST
-  // match: BackendState is top-level, and HostName/TailscaleIPs are taken
-  // from the Self segment only (greedy sed .* used to grab the last peer).
+  // match: BackendState is top-level, and DNSName/HostName/TailscaleIPs
+  // are taken from the Self segment only (greedy sed .* used to grab the
+  // last peer). Display name prefers the first DNSName label: renaming a
+  // device in the admin console only changes DNSName, HostName stays the
+  // reported hostname. No DNSName falls back to HostName.
   'self=$(printf %s "$j" | tr \'\\n\' \' \' | awk -F\'"Self":\' \'{print $2}\')',
   'echo "ts_backend=$(printf %s "$j" | tr \'\\n\' \' \' | awk -F\'"BackendState":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
-  'echo "ts_host=$(printf %s "$self" | awk -F\'"HostName":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
+  'dns=$(printf %s "$self" | awk -F\'"DNSName":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)',
+  'host=$(printf %s "$self" | awk -F\'"HostName":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)',
+  'ts=${dns%%.*}; [ -n "$ts" ] || ts=$host; echo "ts_host=$ts"',
   'ip4=$("$M/tailscale/tailscale" --socket=/data/adb/box/run/tailscaled.sock ip -4 2>/dev/null | head -n 1)',
   'if [ -z "$ip4" ]; then ip4=$(printf %s "$self" | awk -F\'"TailscaleIPs":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*\\[[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1); fi',
   'echo "ts_ip=$ip4"',
@@ -486,6 +491,13 @@ function loadLog() {
 }
 
 // --- Peers: parse tailscale status --json in JS (no regex). ---
+// Display name: first DNSName label (admin-console rename only changes
+// DNSName; HostName is the reported hostname), else HostName.
+function displayName(p) {
+  var dns = String((p && p.DNSName) || "").replace(/\.$/, "");
+  if (dns) return dns.split(".")[0];
+  return (p && p.HostName) || "";
+}
 function peerRow(p, isSelf) {
   var row = document.createElement("div");
   row.className = "row";
@@ -495,7 +507,7 @@ function peerRow(p, isSelf) {
   var dot = document.createElement("span");
   dot.className = "dot" + (p.Online ? " on" : "");
   name.appendChild(dot);
-  name.appendChild(document.createTextNode(p.HostName || p.DNSName || "（未命名）"));
+  name.appendChild(document.createTextNode(displayName(p) || "（未命名）"));
   if (isSelf) {
     var b1 = document.createElement("span"); b1.className = "badge"; b1.textContent = "本机";
     name.appendChild(b1);
@@ -537,7 +549,7 @@ function loadPeers() {
       Object.keys(peerMap).forEach(function (k) { peers.push(peerMap[k]); });
       peers.sort(function (a, b) {
         if (!!a.Online !== !!b.Online) return a.Online ? -1 : 1;
-        return String(a.HostName || "").localeCompare(String(b.HostName || ""));
+        return displayName(a).localeCompare(displayName(b));
       });
       peers.forEach(function (p) { list.appendChild(peerRow(p, false)); });
       if (!data.Self && peers.length === 0) {
