@@ -1,3 +1,8 @@
+#### Changelog 1.2.8-mcp14 - 28-12-2026
+- WebUI 状态页与开关
+- 模块名改为 Box MCP
+- Release 附 SHA256SUMS、上游更新定时检查
+
 #### Changelog 1.2.8-mcp14 - 29-12-2026
 - 模块名改为 Box MCP（module.prop name/description，id 不变，升级不丢配置）
 - WebUI 落地页：核心/MCP/Tailscale 状态、token 脱敏显示、MCP/写权限/Tailscale 一键开关（KernelSU/APatch ksu 桥，操作前确认），保留打开核心面板入口；box.tool webroot 改为注入面板地址占位，不再纯跳转/覆盖页面
