@@ -1,3 +1,6 @@
+#### Changelog 1.2.8-mcp20 - 28-12-2026
+- WebUI 节点名优先显示 DNSName（后台改名生效）
+
 #### Changelog 1.2.8-mcp20 - 29-12-2026
 - WebUI 节点页与状态页 Self 设备名优先显示 DNSName 第一段（去尾点），无 DNSName 回退 HostName：后台改名只改 DNSName、HostName 是设备上报主机名，此前改名后页面显示不变；节点排序同步按显示名
 
