@@ -16,7 +16,13 @@
   2026-12-29 决定推自己的 GitHub fork `jackerjiang/box` 自维护
   （不提上游 PR）；发布准备已做（updateJson/update.json 指向
   fork、release.yml 仓库地址动态化、mrs fixture base64 内嵌、
-  README fork 说明），推送与首个 Release 待完成。
+  README fork 说明）；已推送并发布首个 Release 1.2.8-mcp12。
+- versionCode 方案（2026-12-29 定）：`YYYYMMDDNN`（日期+当日
+  序号，10 位单调），`module.prop` 为唯一真源，发版前本地 bump；
+  release workflow 只校验（tag=version、格式、>上个 tag 的
+  code）不改写，update.json 用同一值；debug 不改 code。过渡：
+  mcp12 本地包 20261239、Release zip/update.json 20261228 不重发，
+  下一版 `2026122901` 起大于两者。细节见 `docs/RELEASE_NOTES.md`。
 - 上一已交付包：`box-1.2.8-mcp11.zip`（规则类型归一化），真机
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
