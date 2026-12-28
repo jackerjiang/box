@@ -1,7 +1,5 @@
-#### Changelog 1.2.8-mcp14 - 28-12-2026
-- WebUI 状态页与开关
-- 模块名改为 Box MCP
-- Release 附 SHA256SUMS、上游更新定时检查
+#### Changelog 1.2.8-mcp15 - 29-12-2026
+- 修复 CI 包体积：release/debug workflow 中 llvm-strip 在 GitHub runner 上不存在被静默跳过，Tailscale 二进制未 strip 导致 Release zip 约 40MB（本地约 22MB）；改为缺失时 apt-get 安装 llvm、strip 失败让 CI 失败、strip 前后 ls -l 验证体积
 
 #### Changelog 1.2.8-mcp14 - 29-12-2026
 - 模块名改为 Box MCP（module.prop name/description，id 不变，升级不丢配置）
