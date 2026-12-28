@@ -67,6 +67,39 @@
   }
   .switch input:checked + .track { background: var(--blue); }
   .switch input:checked + .track::after { transform: translateX(20px); }
+  /* iOS segmented control */
+  .segmented {
+    display: flex; background: var(--switch-off); border-radius: 10px;
+    padding: 2px; margin: 14px 0 4px;
+  }
+  .segmented button {
+    flex: 1; border: 0; background: transparent; color: var(--text);
+    font-size: 15px; padding: 7px 0; border-radius: 8px; cursor: pointer;
+  }
+  .segmented button.active {
+    background: var(--card); font-weight: 600;
+    box-shadow: 0 1px 4px rgba(0,0,0,.18);
+  }
+  .view { display: none; }
+  .view.active { display: block; }
+  .view h2:first-child { margin-top: 22px; }
+  .logbox {
+    margin: 0; padding: 14px 16px; font-family: ui-monospace, Menlo, monospace;
+    font-size: 11px; line-height: 1.5; white-space: pre; overflow: auto;
+    max-height: 62vh; -webkit-overflow-scrolling: touch;
+  }
+  .row .sub { color: var(--secondary); font-size: 13.5px; margin-top: 2px; word-break: break-all; }
+  .row .main { min-width: 0; }
+  .badge {
+    display: inline-block; font-size: 12px; color: var(--blue);
+    border: 1px solid var(--blue); border-radius: 999px; padding: 0 7px;
+    margin-left: 7px; vertical-align: 2px; white-space: nowrap;
+  }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+         background: var(--secondary); margin-right: 7px; }
+  .dot.on { background: var(--ok); }
+  .hstatus { font-weight: 600; white-space: nowrap; }
+  .empty { padding: 18px; color: var(--secondary); font-size: 15px; }
 </style>
 </head>
 <body>
@@ -79,6 +112,14 @@
 </div>
 <div id="msg"></div>
 
+<div class="segmented" id="tabs">
+  <button data-view="status" class="active">状态</button>
+  <button data-view="logs">日志</button>
+  <button data-view="peers">节点</button>
+  <button data-view="health">健康</button>
+</div>
+
+<div class="view active" id="view-status">
 <h2>设置</h2>
 <div class="card">
   <div class="row"><span class="k">MCP 服务器</span>
@@ -122,6 +163,30 @@
   <div class="row tappable" id="copy-row"><span class="k blue">复制客户端配置</span></div>
 </div>
 <p class="footnote">客户端以 HTTP 方式连接，路径为 /mcp，并在 Authorization 请求头里以 Bearer 方式带上令牌。请妥善保管令牌：持有它就能读取服务器提供的全部内容，并按权限执行写操作。</p>
+</div>
+
+<div class="view" id="view-logs">
+<h2>日志</h2>
+<div class="segmented" id="log-tabs">
+  <button data-log="core" class="active">核心</button>
+  <button data-log="mcp">MCP</button>
+  <button data-log="tailscale">Tailscale</button>
+</div>
+<div class="card" style="margin-top:14px"><pre class="logbox" id="log-text">尚未读取。</pre></div>
+<p class="footnote">显示所选日志最后 200 行，订阅链接路径与令牌类字段已在设备上遮蔽。点右上角「刷新状态」重新读取当前日志。</p>
+</div>
+
+<div class="view" id="view-peers">
+<h2>节点</h2>
+<div class="card" id="peer-list"><div class="empty">尚未读取。</div></div>
+<p class="footnote">tailnet 中的设备，本机置顶；「出口节点」为当前选用的出口。点右上角「刷新状态」重新读取。</p>
+</div>
+
+<div class="view" id="view-health">
+<h2>健康</h2>
+<div class="card" id="health-list"><div class="empty">尚未检查。</div></div>
+<p class="footnote">与 MCP get_health 工具口径一致的只读检查：核心进程、controller 与 MCP 监听、Tailscale 状态与路由规则、日志大小。点右上角「刷新状态」重新检查。</p>
+</div>
 
 <p class="footnote" id="static-note" style="display:none">
   当前环境没有 KernelSU/APatch 的 ksu 桥（例如 Magisk 无 WebUI，或直接用浏览器打开），
@@ -266,7 +331,7 @@ function render() {
     : (last4 ? "••••••" + last4 : "••••••••");
 }
 
-function refresh() {
+function refreshStatus() {
   if (!hasBridge()) {
     $("static-note").style.display = "";
     $("version").textContent = "静态说明（无 ksu 桥）";
@@ -350,6 +415,278 @@ $("copy-row").onclick = function () {
     }
   }).catch(function (e) { msg("读取令牌失败: " + e); });
 };
+
+// --- Segmented views: 状态 / 日志 / 节点 / 健康 ---
+var currentView = "status";
+var currentLog = "core";
+var viewLoaded = {};
+
+function refresh() {
+  if (currentView === "logs") loadLog();
+  else if (currentView === "peers") loadPeers();
+  else if (currentView === "health") loadHealth();
+  else refreshStatus();
+}
+
+function switchView(name) {
+  currentView = name;
+  var btns = $("tabs").getElementsByTagName("button");
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].className = btns[i].getAttribute("data-view") === name ? "active" : "";
+  }
+  ["status", "logs", "peers", "health"].forEach(function (v) {
+    $("view-" + v).className = "view" + (v === name ? " active" : "");
+  });
+  if (name !== "status" && !viewLoaded[name]) refresh();
+}
+(function () {
+  var btns = $("tabs").getElementsByTagName("button");
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].onclick = function () { switchView(this.getAttribute("data-view")); };
+  }
+  var lbtns = $("log-tabs").getElementsByTagName("button");
+  for (var j = 0; j < lbtns.length; j++) {
+    lbtns[j].onclick = function () {
+      currentLog = this.getAttribute("data-log");
+      for (var k = 0; k < lbtns.length; k++) {
+        lbtns[k].className = lbtns[k] === this ? "active" : "";
+      }
+      loadLog();
+    };
+  }
+})();
+
+// --- Logs: last 200 lines, redacted in shell before it reaches the
+// page (URL paths after the host, token/secret/password/auth values,
+// Bearer credentials, tskey- keys), truncated to ~48KiB. ---
+function logFile() {
+  if (currentLog === "mcp") return "/data/adb/box/run/mcp.log";
+  if (currentLog === "tailscale") return "/data/adb/box/run/tailscaled.log";
+  var bin = /^[A-Za-z0-9._-]+$/.test(state.bin_name || "") ? state.bin_name : "mihomo";
+  return "/data/adb/box/run/" + bin + ".log";
+}
+var LOG_REDACT =
+  "sed -E " +
+  "-e 's#(https?://[^/[:space:]\"'\"'\"']+)/[^[:space:]\"'\"'\"']*#\\1/…#g' " +
+  "-e 's#([Tt]oken|[Ss]ecret|[Pp]assword|[Aa]uth[_-]?[Kk]ey|[Aa]uthorization)([[:space:]]*[:=][[:space:]]*\"?)[^[:space:]\",}]+#\\1\\2…#g' " +
+  "-e 's#(Bearer[[:space:]]+)[^[:space:]]+#\\1…#g' " +
+  "-e 's#tskey-[A-Za-z0-9-]+#tskey-…#g'";
+function loadLog() {
+  if (!hasBridge()) { $("log-text").textContent = "无 ksu 桥，无法读取日志。"; return; }
+  viewLoaded.logs = true;
+  $("log-text").textContent = "读取中…";
+  var f = logFile();
+  var cmd = "f='" + f + "'; if [ -f \"$f\" ]; then tail -n 200 \"$f\" | " + LOG_REDACT +
+            " | tail -c 49152; else echo \"（日志文件不存在: $f）\"; fi";
+  exec(cmd).then(function (r) {
+    $("log-text").textContent = (r.stdout || "").replace(/\s+$/, "") || "（日志为空）";
+    var box = $("log-text");
+    box.scrollTop = box.scrollHeight;
+  }).catch(function (e) { $("log-text").textContent = "读取日志失败: " + e; });
+}
+
+// --- Peers: parse tailscale status --json in JS (no regex). ---
+function peerRow(p, isSelf) {
+  var row = document.createElement("div");
+  row.className = "row";
+  var main = document.createElement("div");
+  main.className = "main";
+  var name = document.createElement("span");
+  var dot = document.createElement("span");
+  dot.className = "dot" + (p.Online ? " on" : "");
+  name.appendChild(dot);
+  name.appendChild(document.createTextNode(p.HostName || p.DNSName || "（未命名）"));
+  if (isSelf) {
+    var b1 = document.createElement("span"); b1.className = "badge"; b1.textContent = "本机";
+    name.appendChild(b1);
+  }
+  if (p.ExitNode) {
+    var b2 = document.createElement("span"); b2.className = "badge"; b2.textContent = "出口节点";
+    name.appendChild(b2);
+  }
+  main.appendChild(name);
+  var sub = document.createElement("div");
+  sub.className = "sub";
+  var ips = (p.TailscaleIPs || []).join("  ");
+  sub.textContent = (ips ? ips + " · " : "") + (p.Online ? "在线" : "离线") +
+    (p.OS ? " · " + p.OS : "");
+  main.appendChild(sub);
+  row.appendChild(main);
+  return row;
+}
+function loadPeers() {
+  if (!hasBridge()) {
+    $("peer-list").innerHTML = '<div class="empty">无 ksu 桥，无法读取节点。</div>';
+    return;
+  }
+  viewLoaded.peers = true;
+  $("peer-list").innerHTML = '<div class="empty">读取中…</div>';
+  exec(MODDIR + "/tailscale/tailscale --socket=/data/adb/box/run/tailscaled.sock status --json 2>/dev/null")
+    .then(function (r) {
+      var data;
+      try { data = JSON.parse(r.stdout || ""); }
+      catch (e) {
+        $("peer-list").innerHTML = '<div class="empty">tailscaled 未运行或状态不可用。</div>';
+        return;
+      }
+      var list = $("peer-list");
+      list.innerHTML = "";
+      if (data.Self) list.appendChild(peerRow(data.Self, true));
+      var peers = [];
+      var peerMap = data.Peer || {};
+      Object.keys(peerMap).forEach(function (k) { peers.push(peerMap[k]); });
+      peers.sort(function (a, b) {
+        if (!!a.Online !== !!b.Online) return a.Online ? -1 : 1;
+        return String(a.HostName || "").localeCompare(String(b.HostName || ""));
+      });
+      peers.forEach(function (p) { list.appendChild(peerRow(p, false)); });
+      if (!data.Self && peers.length === 0) {
+        list.innerHTML = '<div class="empty">暂无节点（未登录 tailnet？）。</div>';
+      }
+    }).catch(function (e) {
+      $("peer-list").innerHTML = '<div class="empty">读取节点失败: ' + e + "</div>";
+    });
+}
+
+// --- Health: shell gathers raw facts (key=value), JS judges them
+// with the same thresholds as the MCP get_health tool. ---
+function controllerPort() {
+  var m = /:(\d+)(\/|$)/.exec(PANEL_URL || "");
+  return m ? m[1] : "";
+}
+function healthCmd() {
+  var cp = controllerPort() || "0";
+  var mp = listenPort();
+  return [
+    'S=' + SETTINGS + '; M=' + MODDIR,
+    'get() { sed -n "s/^$1=[\\"\']\\{0,1\\}\\([^\\"\']*\\)[\\"\']\\{0,1\\}.*/\\1/p" "$S" 2>/dev/null | head -n 1; }',
+    'for k in bin_name network_mode mcp_enable tailscale_enable; do echo "$k=$(get $k)"; done',
+    'alive() { p=$(cat "/data/adb/box/run/$1" 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "$p"; else echo ""; fi; }',
+    'echo "core_pid=$(alive box.pid)"',
+    'echo "mcp_pid=$(alive mcp.pid)"',
+    'echo "monitor_pid=$(alive tailscale-monitor.pid)"',
+    // Listening check via /proc/net/tcp{,6}: local port hex + state 0A.
+    'listen() { h=$(printf %04X "$1"); awk -v p=":$h" \'$2 ~ p"$" && $4 == "0A" { f=1 } END { exit !f }\' /proc/net/tcp /proc/net/tcp6 2>/dev/null && echo true || echo false; }',
+    'echo "controller_listen=$(listen ' + cp + ')"',
+    'echo "mcp_listen_ok=$(listen ' + mp + ')"',
+    'j=$("$M/tailscale/tailscale" --socket=/data/adb/box/run/tailscaled.sock status --json 2>/dev/null)',
+    'echo "ts_backend=$(printf %s "$j" | tr \'\\n\' \' \' | awk -F\'"BackendState":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
+    'for fam in 4 6; do if [ "$fam" = 6 ]; then out=$(ip -6 rule show 2>/dev/null); else out=$(ip rule show 2>/dev/null); fi; rc=$?; echo "ip${fam}_rc=$rc"; echo "ip${fam}_goto=$(printf %s "$out" | grep -c \'^5200:.*fwmark 0x80000/0xff0000 goto 10000\')"; echo "ip${fam}_shadowed=$(printf %s "$out" | grep -cE \'^(5210|5230|5250):\')"; done',
+    'bin=$(get bin_name); [ -n "$bin" ] || bin=mihomo',
+    'for spec in "audit:mcp-audit.log" "mcp:mcp.log" "tailscaled:tailscaled.log" "core:$bin.log"; do n=${spec%%:*}; f=${spec#*:}; if [ -f "/data/adb/box/run/$f" ]; then echo "log_${n}_size=$(wc -c < "/data/adb/box/run/$f" | tr -d \' \')"; echo "log_${n}_name=$f"; else echo "log_${n}_size=-1"; echo "log_${n}_name=$f"; fi; done'
+  ].join("\n");
+}
+function fmtSize(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KiB";
+  return (n / 1048576).toFixed(1) + " MiB";
+}
+function healthChecks(f) {
+  var checks = [];
+  function add(name, status, detail) { checks.push({ name: name, status: status, detail: detail }); }
+  var bin = f.bin_name || "mihomo";
+  add("核心进程", f.core_pid ? "pass" : "fail",
+      f.core_pid ? bin + " 运行中 (pid " + f.core_pid + ")" : bin + " 未运行");
+  if (bin !== "mihomo" && bin !== "sing-box") {
+    add("Controller", "skip", bin + " 无 clash controller");
+  } else if (!controllerPort()) {
+    add("Controller", "skip", "未注入面板地址，无法判断端口");
+  } else {
+    add("Controller", f.controller_listen === "true" ? "pass" : "fail",
+        "端口 " + controllerPort() + (f.controller_listen === "true" ? " 监听中" : " 未监听"));
+  }
+  if (f.mcp_enable !== "true") add("MCP 监听", "skip", "MCP 服务器未启用");
+  else add("MCP 监听", f.mcp_listen_ok === "true" ? "pass" : "fail",
+           "端口 " + listenPort() + (f.mcp_listen_ok === "true" ? " 监听中" : " 未监听"));
+  var tsOn = f.tailscale_enable === "true";
+  if (!tsOn) {
+    add("Tailscale", "skip", "未启用");
+    add("路由规则 monitor", "skip", "未启用");
+    add("IP 规则 (5200)", "skip", "未启用");
+  } else {
+    if (!f.ts_backend) add("Tailscale", "fail", "tailscaled 状态获取失败（未运行或 socket 不可达）");
+    else if (f.ts_backend === "Running") add("Tailscale", "pass", "BackendState=Running");
+    else add("Tailscale", "warn", "BackendState=" + f.ts_backend + "（未上线）");
+    add("路由规则 monitor", f.monitor_pid ? "pass" : "warn",
+        f.monitor_pid ? "运行中 (pid " + f.monitor_pid + ")" : "未运行，网络切换后 ip rule 不会自动修正");
+    var worst = "pass", notes = [];
+    [["ipv4", "ip4"], ["ipv6", "ip6"]].forEach(function (pair) {
+      var label = pair[0], p = pair[1];
+      if (f[p + "_rc"] !== "0") {
+        if (worst === "pass") worst = "warn";
+        notes.push(label + " ip rule 命令失败");
+      } else if (Number(f[p + "_goto"] || 0) > 0) {
+        notes.push(label + " 5200 goto 影子规则存在");
+      } else if (Number(f[p + "_shadowed"] || 0) > 0 || f.ts_backend === "Running") {
+        worst = "fail";
+        notes.push(label + " 缺少 5200 goto 影子规则");
+      } else {
+        if (worst === "pass") worst = "warn";
+        notes.push(label + " 尚无 5200 goto 影子规则（未上线）");
+      }
+    });
+    add("IP 规则 (5200)", worst, notes.join("；"));
+  }
+  [["audit", 1048576], ["mcp", 1048576], ["tailscaled", 1048576], ["core", 8388608]]
+    .forEach(function (pair) {
+      var size = Number(f["log_" + pair[0] + "_size"]);
+      var name = f["log_" + pair[0] + "_name"] || pair[0];
+      if (isNaN(size) || size < 0) add("日志 " + name, "pass", "不存在（尚无日志）");
+      else if (size > pair[1]) add("日志 " + name, "warn", fmtSize(size) + "，已超警告阈值 " + fmtSize(pair[1]));
+      else add("日志 " + name, "pass", fmtSize(size));
+    });
+  return checks;
+}
+function loadHealth() {
+  if (!hasBridge()) {
+    $("health-list").innerHTML = '<div class="empty">无 ksu 桥，无法检查。</div>';
+    return;
+  }
+  viewLoaded.health = true;
+  $("health-list").innerHTML = '<div class="empty">检查中…</div>';
+  exec(healthCmd()).then(function (r) {
+    var f = {};
+    (r.stdout || "").split("\n").forEach(function (line) {
+      var i = line.indexOf("=");
+      if (i > 0) f[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    });
+    var checks = healthChecks(f);
+    var overall = "pass";
+    checks.forEach(function (c) {
+      if (c.status === "fail") overall = "fail";
+      else if (c.status === "warn" && overall !== "fail") overall = "warn";
+    });
+    var list = $("health-list");
+    list.innerHTML = "";
+    var label = { pass: "通过", warn: "警告", fail: "失败", skip: "跳过" };
+    var cls = { pass: "ok", warn: "warn", fail: "bad", skip: "" };
+    function row(name, status, detail) {
+      var el = document.createElement("div");
+      el.className = "row";
+      var main = document.createElement("div");
+      main.className = "main";
+      var t = document.createElement("div");
+      t.textContent = name;
+      main.appendChild(t);
+      if (detail) {
+        var sub = document.createElement("div");
+        sub.className = "sub";
+        sub.textContent = detail;
+        main.appendChild(sub);
+      }
+      el.appendChild(main);
+      var s = document.createElement("span");
+      s.className = "hstatus " + cls[status];
+      s.textContent = label[status];
+      el.appendChild(s);
+      list.appendChild(el);
+    }
+    row("总体", overall, "");
+    checks.forEach(function (c) { row(c.name, c.status, c.detail); });
+  }).catch(function (e) {
+    $("health-list").innerHTML = '<div class="empty">检查失败: ' + e + "</div>";
+  });
+}
 
 refresh();
 </script>

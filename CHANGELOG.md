@@ -1,6 +1,5 @@
-#### Changelog 1.2.8-mcp18 - 28-12-2026
-- WebUI 重做 iOS 分组列表设计
-- 连接信息与复制客户端配置
+#### Changelog 1.2.8-mcp19 - 29-12-2026
+- WebUI 新增日志/节点/健康三页（顶部 segmented 切换 状态/日志/节点/健康，保持 iOS 分组列表风）：日志页选核心/MCP/Tailscale 显示最后 200 行等宽文本，订阅链接路径与 token/secret/Bearer/tskey 类字段在 shell 侧脱敏、截断约 48KiB；节点页 JS 解析 tailscale status --json，Self 置顶（本机标记）、在线优先排序、出口节点标记；健康页 shell 采集事实 + JS 按 get_health 口径判定（核心进程、controller/MCP 监听、Tailscale backend、monitor、5200 goto 影子规则、日志大小阈值），逐项通过/警告/失败/跳过
 
 #### Changelog 1.2.8-mcp18 - 29-12-2026
 - WebUI 重做为 iOS 分组列表风（参考 Quantumult X MCP 服务器页）：深/浅双主题、大标题分区、圆角卡片、行分隔线、蓝色开关、卡片下灰色说明；分区为设置（MCP/Tailscale 开关、端口）/权限（运维写、配置写，inherit 显示跟随状态、拨动写明确值）/核心/Tailscale/连接信息（状态、地址、令牌脱敏、复制客户端配置含完整令牌经确认后复制、令牌不显示在页面）
