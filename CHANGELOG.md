@@ -1,5 +1,5 @@
-#### Changelog 1.2.8-mcp15 - 28-12-2026
-- 修复 CI 未 strip 导致包体积 40MB
+#### Changelog 1.2.8-mcp16 - 29-12-2026
+- 修复 WebUI 卡在「读取状态」：KernelSU/APatch ksu.exec 异步回调参数是全局函数名字符串（ksu.exec(cmd, options, callbackName)，桥回调 window[callbackName](errno,stdout,stderr)），此前传函数对象导致永不回调；exec() 改为生成唯一全局回调名注册 window[name] 并以 ksu.exec(cmd, null, name) 调用，保留 promise 返回兼容，加 8 秒超时 reject 并清理全局回调，refresh 失败显示错误；三个开关 toggle 共用 exec 一并修复
 
 #### Changelog 1.2.8-mcp15 - 29-12-2026
 - 修复 CI 包体积：release/debug workflow 中 llvm-strip 在 GitHub runner 上不存在被静默跳过，Tailscale 二进制未 strip 导致 Release zip 约 40MB（本地约 22MB）；改为缺失时 apt-get 安装 llvm、strip 失败让 CI 失败、strip 前后 ls -l 验证体积

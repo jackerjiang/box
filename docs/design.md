@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp15（versionCode 2026122903）。
+> 状态截至 1.2.8-mcp16（versionCode 2026122904）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -28,7 +28,7 @@
   每周一 02:17 UTC + 手动检查上游 boxproxy/box 落后提交数，
   落后则开/更新固定标题 Issue（label upstream，去重评论），
   不自动 merge。WebUI：webroot/index.html 落地页经 KernelSU/APatch
-  ksu.exec 桥读状态（token 只在 shell 内脱敏为前4…后4，完整值
+  ksu.exec 桥读状态（回调参数是全局函数名字符串，mcp16 修复此前传函数对象永不回调；8 秒超时 reject；token 只在 shell 内脱敏为前4…后4，完整值
   不进页面）、开关三项 settings 键并重启对应服务（confirm 先行）；
   box.tool webroot() 只注入核心面板地址占位行，不再覆盖页面；
   Magisk 无 WebUI、页面无桥时静态说明。
@@ -36,7 +36,7 @@
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp15.zip`（CI strip 修复：llvm-strip 缺失时安装、失败即 CI 失败，包体积回到约 22MB）：
+- 当前包 `box-1.2.8-mcp16.zip`（WebUI ksu.exec 回调签名修复：回调须传全局函数名字符串而非函数对象，加 8 秒超时）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -347,7 +347,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp15）
+## 10. 演进记录（mcp1–mcp16）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -365,12 +365,13 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp12 | 37 | match_rule 自动补 port/network/解析 IP（assumptions 透明列出，fake-ip 不采用） | 以交付消息为准 |
 | mcp13 | 37 | module.prop 作者改为 Jacker；versionCode YYYYMMDDNN 方案生效（2026122901） | 以交付消息为准 |
 | mcp14 | 37 | 模块名 Box MCP；WebUI 落地页（状态/脱敏 token/一键开关，ksu 桥）；Release SHA256SUMS + upstream-check 定时 Issue 提醒 | 以交付消息为准 |
-| mcp15 | 37 | CI strip 修复：llvm-strip 缺失时 apt-get 安装、失败即 CI 失败、ls -l 验证，Release zip 回到约 22MB | 以交付消息为准（当前） |
+| mcp15 | 37 | CI strip 修复：llvm-strip 缺失时 apt-get 安装、失败即 CI 失败、ls -l 验证，Release zip 回到约 22MB | 以交付消息为准 |
+| mcp16 | 37 | WebUI ksu.exec 回调改全局函数名字符串（此前传函数对象永不回调，卡读取状态）+ 8 秒超时清理 | 以交付消息为准（当前） |
 
 ⚠️ 已取代哈希警告：mcp3 曾多次重打包
 （`4d61cb98`、`7c0e1f5d`、`b2bdfa8f`、`ffa0ebc8`、`1ebcf110`），
 其中 `ffa0ebc8` 曾刷入真机、`1ebcf110` 未刷入即被 mcp4 取代；
-mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp15
+mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp16
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态

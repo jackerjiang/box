@@ -81,22 +81,53 @@ function $(id) { return document.getElementById(id); }
 function msg(t) { $("msg").textContent = t || ""; }
 function hasBridge() { return !!(window.ksu && typeof ksu.exec === "function"); }
 
-// KernelSU/APatch WebUI bridge: ksu.exec(cmd, callback(errno, stdout, stderr)).
-// Some bridges return a promise instead; support both.
+// KernelSU/APatch WebUI bridge: the async callback is passed as a
+// global function NAME string — ksu.exec(cmd, options, callbackName),
+// and the bridge later calls window[callbackName](errno, stdout,
+// stderr). Passing a function object never fires. Some bridges also
+// return a promise; support both.
+var execSeq = 0;
 function exec(cmd) {
   return new Promise(function (resolve, reject) {
     if (!hasBridge()) { reject(new Error("no ksu bridge")); return; }
     var done = false;
+    var name = "__boxExecCb" + (++execSeq) + "_" + Date.now();
+    var timer = setTimeout(function () {
+      if (!done) {
+        done = true;
+        try { delete window[name]; } catch (e) { window[name] = undefined; }
+        reject(new Error("ksu.exec 超时（8 秒无回调）"));
+      }
+    }, 8000);
     function finish(errno, stdout, stderr) {
-      if (!done) { done = true; resolve({ errno: errno, stdout: stdout || "", stderr: stderr || "" }); }
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { delete window[name]; } catch (e) { window[name] = undefined; }
+      resolve({ errno: errno, stdout: stdout || "", stderr: stderr || "" });
     }
+    window[name] = finish;
     try {
-      var r = ksu.exec(cmd, finish);
+      var r = ksu.exec(cmd, null, name);
       if (r && typeof r.then === "function") {
         r.then(function (v) { finish(v && v.errno != null ? v.errno : 0, v && v.stdout, v && v.stderr); },
-               function (e) { if (!done) { done = true; reject(e); } });
+               function (e) {
+                 if (!done) {
+                   done = true;
+                   clearTimeout(timer);
+                   try { delete window[name]; } catch (e2) { window[name] = undefined; }
+                   reject(e);
+                 }
+               });
       }
-    } catch (e) { reject(e); }
+    } catch (e) {
+      if (!done) {
+        done = true;
+        clearTimeout(timer);
+        try { delete window[name]; } catch (e2) { window[name] = undefined; }
+        reject(e);
+      }
+    }
   });
 }
 
