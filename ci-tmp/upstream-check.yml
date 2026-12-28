@@ -1,0 +1,68 @@
+name: upstream-check
+
+# Weekly check whether upstream boxproxy/box master has commits this
+# fork does not contain yet. If so, open (or update) a single reminder
+# issue; otherwise stay silent. Never merges anything automatically.
+
+on:
+  schedule:
+    - cron: '17 2 * * 1' # Mondays 02:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare with upstream
+        id: cmp
+        run: |
+          git remote add upstream https://github.com/boxproxy/box.git
+          git fetch --no-tags upstream master
+          BEHIND=$(git rev-list --count HEAD..upstream/master)
+          echo "behind=$BEHIND" >> "$GITHUB_OUTPUT"
+          echo "upstream_head=$(git rev-parse --short upstream/master)" >> "$GITHUB_OUTPUT"
+          echo "Fork is $BEHIND commit(s) behind upstream master."
+          if [ "$BEHIND" -gt 0 ]; then
+            {
+              echo 'commits<<EOF'
+              git log --oneline --no-merges HEAD..upstream/master | head -n 30
+              echo 'EOF'
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update reminder issue
+        if: steps.cmp.outputs.behind != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BEHIND: ${{ steps.cmp.outputs.behind }}
+          UPSTREAM_HEAD: ${{ steps.cmp.outputs.upstream_head }}
+          COMMITS: ${{ steps.cmp.outputs.commits }}
+        run: |
+          TITLE="[upstream] boxproxy/box 有新提交待合并"
+          BODY="上游 boxproxy/box master 比本 fork 多 ${BEHIND} 个提交（上游 HEAD: ${UPSTREAM_HEAD}，检查于 $(date -u +%Y-%m-%d)）。
+
+          新提交（最多 30 条）：
+          \`\`\`
+          ${COMMITS}
+          \`\`\`
+
+          处理：本地 fetch upstream、评估冲突后 merge，验证再发布。合并完成后关闭本 Issue；下次检查如仍落后会重新提醒。"
+          # Dedupe: reuse the existing open issue with the fixed title.
+          EXISTING=$(gh issue list --state open --search "in:title \"$TITLE\"" \
+            --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n 1)
+          if [ -n "$EXISTING" ]; then
+            echo "Updating existing issue #$EXISTING"
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh label create upstream --color 0E8A16 \
+              --description "Upstream sync reminder" 2>/dev/null || true
+            gh issue create --title "$TITLE" --label upstream --body "$BODY"
+          fi
