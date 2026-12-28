@@ -1,3 +1,6 @@
+#### Changelog 1.2.8-mcp19 - 28-12-2026
+- WebUI 新增日志/节点/健康视图
+
 #### Changelog 1.2.8-mcp19 - 29-12-2026
 - WebUI 新增日志/节点/健康三页（顶部 segmented 切换 状态/日志/节点/健康，保持 iOS 分组列表风）：日志页选核心/MCP/Tailscale 显示最后 200 行等宽文本，订阅链接路径与 token/secret/Bearer/tskey 类字段在 shell 侧脱敏、截断约 48KiB；节点页 JS 解析 tailscale status --json，Self 置顶（本机标记）、在线优先排序、出口节点标记；健康页 shell 采集事实 + JS 按 get_health 口径判定（核心进程、controller/MCP 监听、Tailscale backend、monitor、5200 goto 影子规则、日志大小阈值），逐项通过/警告/失败/跳过
 
