@@ -1,5 +1,5 @@
-#### Changelog 1.2.8-mcp17 - 28-12-2026
-- 修复 WebUI Tailscale 显示 peer 信息
+#### Changelog 1.2.8-mcp18 - 29-12-2026
+- WebUI 重做为 iOS 分组列表风（参考 Quantumult X MCP 服务器页）：深/浅双主题、大标题分区、圆角卡片、行分隔线、蓝色开关、卡片下灰色说明；分区为设置（MCP/Tailscale 开关、端口）/权限（运维写、配置写，inherit 显示跟随状态、拨动写明确值）/核心/Tailscale/连接信息（状态、地址、令牌脱敏、复制客户端配置含完整令牌经确认后复制、令牌不显示在页面）
 
 #### Changelog 1.2.8-mcp17 - 29-12-2026
 - 修复 WebUI Tailscale 设备名/IP 显示成 peer（如 muse）：STATUS_CMD 把 status --json 压成一行后 sed 贪婪 .* 取了最后一个 HostName/TailscaleIPs（Peer 段）；改为 awk -F 分割取首个匹配——BackendState 取顶层首个、HostName 只取 Self 段首个，IP 优先 tailscale ip -4 首行、失败回退 Self 段 TailscaleIPs 首个
