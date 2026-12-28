@@ -1,3 +1,8 @@
+#### Changelog 1.2.8-mcp13 - 28-12-2026
+- 作者改为 Jacker
+- versionCode 统一为日期+序号方案
+- Release 说明生成范围修正
+
 #### Changelog 1.2.8-mcp13 - 29-12-2026
 - module.prop 作者改为 Jacker（安装后模块列表显示；README/致谢上游出处保留）
 - versionCode 新方案 YYYYMMDDNN 生效：2026122901（大于 mcp12 本地包 20261239 与 Release 20261228），module.prop 为唯一真源，release workflow 只校验不改写
