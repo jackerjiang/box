@@ -1,0 +1,246 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Paths holds filesystem locations. Defaults are the real Android paths;
+// environment overrides exist for local tests with mock directories.
+type Paths struct {
+	BoxDir        string
+	ModuleDir     string
+	ScriptsDir    string
+	ControllerURL string
+}
+
+func loadPaths() Paths {
+	p := Paths{
+		BoxDir:        envOr("BOX_MCP_BOX_DIR", "/data/adb/box"),
+		ModuleDir:     envOr("BOX_MCP_MODULE_DIR", "/data/adb/modules/box_for_root"),
+		ControllerURL: os.Getenv("BOX_MCP_CONTROLLER_URL"), // empty = derive from core config
+	}
+	p.ScriptsDir = envOr("BOX_MCP_SCRIPTS_DIR", filepath.Join(p.BoxDir, "scripts"))
+	return p
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func (p Paths) settingsPath() string { return filepath.Join(p.BoxDir, "settings.ini") }
+func (p Paths) tokenPath() string    { return filepath.Join(p.BoxDir, "mcp.token") }
+func (p Paths) secretPath() string   { return filepath.Join(p.BoxDir, "mcp.controller-secret") }
+func (p Paths) runDir() string       { return filepath.Join(p.BoxDir, "run") }
+func (p Paths) auditPath() string    { return filepath.Join(p.runDir(), "mcp-audit.log") }
+func (p Paths) modulePropPath() string {
+	return filepath.Join(p.ModuleDir, "module.prop")
+}
+func (p Paths) tailscaleBinPath() string {
+	return filepath.Join(p.ModuleDir, "tailscale", "tailscale")
+}
+func (p Paths) tailscaleScriptPath() string {
+	return filepath.Join(p.ModuleDir, "tailscale", "box.tailscale")
+}
+func (p Paths) tailscaleSocketPath() string {
+	return filepath.Join(p.runDir(), "tailscaled.sock")
+}
+
+// Settings is a parsed (never sourced/executed) view of settings.ini.
+type Settings struct {
+	Raw        map[string]string
+	ArrayCount map[string]int
+}
+
+var (
+	assignRe = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
+	quotedRe = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
+)
+
+func parseSettingsFile(path string) (*Settings, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return parseSettings(string(data)), nil
+}
+
+func parseSettings(content string) *Settings {
+	s := &Settings{Raw: map[string]string{}, ArrayCount: map[string]int{}}
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		m := assignRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		key, val := m[1], strings.TrimSpace(m[2])
+		if strings.HasPrefix(val, "(") {
+			// Array value: record element count only; contents may hold
+			// subscription URLs and are never exposed verbatim.
+			inner := strings.TrimSuffix(strings.TrimPrefix(val, "("), ")")
+			count := 0
+			for _, q := range quotedRe.FindAllStringSubmatch(inner, -1) {
+				v := q[1]
+				if v == "" {
+					v = q[2]
+				}
+				if strings.TrimSpace(v) != "" {
+					count++
+				}
+			}
+			if count == 0 && strings.TrimSpace(inner) != "" {
+				count = len(strings.Fields(inner))
+			}
+			s.ArrayCount[key] = count
+			s.Raw[key] = fmt.Sprintf("(%d items)", count)
+			continue
+		}
+		s.Raw[key] = unquote(val)
+	}
+	return s
+}
+
+func unquote(v string) string {
+	if len(v) >= 2 {
+		if (v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'') {
+			return v[1 : len(v)-1]
+		}
+	}
+	return v
+}
+
+func (s *Settings) get(key, def string) string {
+	if v, ok := s.Raw[key]; ok && v != "" {
+		return v
+	}
+	return def
+}
+
+func (s *Settings) getBool(key string, def bool) bool {
+	v, ok := s.Raw[key]
+	if !ok {
+		return def
+	}
+	b, err := strconv.ParseBool(strings.TrimSpace(v))
+	if err != nil {
+		return def
+	}
+	return b
+}
+
+// MCPConfig is the effective MCP configuration derived from settings.ini.
+type MCPConfig struct {
+	Enable     bool
+	Listen     string
+	AllowCIDRs []*net.IPNet
+	AllowWrite bool
+	// AllowConfigWrite is the resolved config-level write permission
+	// (update_config_file / restore_config_backup / raw config read).
+	// It is only ever true when AllowWrite is also true.
+	AllowConfigWrite bool
+	// ConfigWriteSetting is the normalized mcp_allow_config_write
+	// value: "inherit" (default), "true" or "false". Invalid values
+	// normalize to "inherit" and set ConfigWriteWarning.
+	ConfigWriteSetting string
+	ConfigWriteWarning string
+	LockdownController bool
+}
+
+// resolveConfigWrite parses the tri-state mcp_allow_config_write
+// setting. Backward compatibility is the point: absent/empty/inherit
+// follows mcp_allow_write exactly as in mcp6, so an upgrade never
+// silently downgrades a device that already had write access.
+// "false" keeps operational write tools but refuses whole-config
+// writes and raw (unredacted) config reads. "true" only takes
+// effect together with mcp_allow_write=true; the master switch
+// always wins. Invalid values behave as inherit and warn.
+func resolveConfigWrite(s *Settings, allowWrite bool) (resolved bool, setting, warning string) {
+	raw := strings.ToLower(strings.TrimSpace(s.Raw["mcp_allow_config_write"]))
+	switch raw {
+	case "", "inherit":
+		return allowWrite, "inherit", ""
+	case "true":
+		if !allowWrite {
+			return false, "true", "mcp_allow_config_write=true 但 mcp_allow_write=false: 总开关优先, 配置写仍关闭"
+		}
+		return true, "true", ""
+	case "false":
+		return false, "false", ""
+	default:
+		return allowWrite, "inherit", fmt.Sprintf("mcp_allow_config_write=%q 不是 inherit/true/false, 已按 inherit 处理", raw)
+	}
+}
+
+const defaultAllowCIDRs = "100.64.0.0/10 fd7a:115c:a1e0::/48 127.0.0.0/8 ::1/128"
+
+func mcpConfigFromSettings(s *Settings) (*MCPConfig, error) {
+	cfg := &MCPConfig{
+		Enable:             s.getBool("mcp_enable", false),
+		Listen:             s.get("mcp_listen", "0.0.0.0:9979"),
+		AllowWrite:         s.getBool("mcp_allow_write", false),
+		LockdownController: s.getBool("mcp_lockdown_controller", true),
+	}
+	cfg.AllowConfigWrite, cfg.ConfigWriteSetting, cfg.ConfigWriteWarning =
+		resolveConfigWrite(s, cfg.AllowWrite)
+	cidrStr := s.get("mcp_allow_cidrs", defaultAllowCIDRs)
+	for _, part := range strings.Fields(cidrStr) {
+		_, network, err := net.ParseCIDR(part)
+		if err != nil {
+			return nil, fmt.Errorf("invalid mcp_allow_cidrs entry %q: %w", part, err)
+		}
+		cfg.AllowCIDRs = append(cfg.AllowCIDRs, network)
+	}
+	if len(cfg.AllowCIDRs) == 0 {
+		return nil, fmt.Errorf("mcp_allow_cidrs is empty; refusing to start (fail closed)")
+	}
+	if _, _, err := net.SplitHostPort(cfg.Listen); err != nil {
+		return nil, fmt.Errorf("invalid mcp_listen %q: %w", cfg.Listen, err)
+	}
+	return cfg, nil
+}
+
+// ensureSecretFile returns the contents of path, generating a fresh
+// 32-byte base64url secret with 0600 permissions if the file is absent
+// or empty.
+func ensureSecretFile(path string) (string, error) {
+	if data, err := os.ReadFile(path); err == nil {
+		if v := strings.TrimSpace(string(data)); v != "" {
+			// Tighten permissions on pre-existing files.
+			_ = os.Chmod(path, 0o600)
+			return v, nil
+		}
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	secret := base64.RawURLEncoding.EncodeToString(buf)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, []byte(secret+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	return secret, nil
+}
+
+func readSecretFile(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}

@@ -80,6 +80,16 @@ start_inotifyd() {
 }
 
 mkdir -p /data/adb/box/run/ /data/adb/box/run/state/ >/dev/null 2>&1 || true
+# Tailscale 独立于核心启停（同 MCP）：先于 MCP 启动，保证 MCP 经 tailnet 可达。
+# 受 settings.ini 的 tailscale_enable 控制，默认关闭。
+if [ -x "${moddir}/tailscale/box.tailscale" ]; then
+  "${moddir}/tailscale/box.tailscale" start > "/dev/null" 2>&1
+fi
+# MCP 独立于核心启停：manual 模式、boot_auto_start=false、模块 disable 时仍启动，
+# 以便远程诊断与恢复。受 settings.ini 的 mcp_enable 控制，默认关闭。
+if [ -x "${moddir}/mcp/box.mcp" ]; then
+  "${moddir}/mcp/box.mcp" start > "/dev/null" 2>&1
+fi
 if [ -f "/data/adb/box/manual" ]; then
   if [ -f "/data/adb/box/run/box.pid" ]; then
       rm /data/adb/box/run/box.pid

@@ -276,16 +276,23 @@ box_check_bin() {
   log Info "${version_output}"
 }
 
+# TUN 手动路由(关核心 auto-route, 由 box.iptables bypass 链打标
+# 导流)的条件: 大陆 IP 分流, 或 TUN 模式下内置 Tailscale 开启。
+# 后者与 box.iptables apply_tun_family 的装链条件保持一致: 无
+# CNIP 时也装 bypass 链放行 tailnet/MagicDNS, 核心就不能再
+# auto-route 抢路由。mixed 模式不装 TUN bypass 链, 故 Tailscale
+# 只对 tun 生效, 不扩大 mixed 的既有行为。
 tun_requires_manual_routing() {
-  [[ "${network_mode}" == @(mixed|tun) ]] && [ "${bypass_cn_ip}" = "true" ]
+  { [[ "${network_mode}" == @(mixed|tun) ]] && [ "${bypass_cn_ip}" = "true" ]; } ||
+    { [ "${network_mode}" = "tun" ] && [ "${tailscale_enable:-false}" = "true" ]; }
 }
 
 tun_should_force_gvisor() {
-  [[ "${network_mode}" == @(mixed|tun) ]] && [ "${bypass_cn_ip}" = "true" ]
+  tun_requires_manual_routing
 }
 
 tun_should_manage_core_config() {
-  [[ "${network_mode}" == @(mixed|tun) ]] && [ "${bypass_cn_ip}" = "true" ]
+  tun_requires_manual_routing
 }
 
 tun_auto_flag_value() {
@@ -682,6 +689,251 @@ sing_validate_and_commit_work_config() {
   fi
 }
 
+# --- Tailscale MagicDNS (only when tailscale_enable=true) ---
+# Android has no resolv.conf for tailscaled to manage, so *.ts.net
+# resolution is delegated to MagicDNS (100.100.100.100) through the
+# core's DNS policy. Existing user entries for ts.net are never touched.
+# Like the rest of prepare_*, this only runs with auto_modify_config=true.
+tailscale_magicdns_enabled() {
+  [ "${tailscale_enable}" = "true" ]
+}
+
+tailscale_magicdns_mihomo() {
+  tailscale_magicdns_enabled || return 0
+  grep -q 'ts\.net' "${mihomo_config}" 2>/dev/null && return 0
+  if ! grep -q '^dns:' "${mihomo_config}" 2>/dev/null; then
+    log Warning "Tailscale: mihomo 配置无 dns 段，未注入 MagicDNS 策略，*.ts.net 解析需自行配置。"
+    return 0
+  fi
+  local tmp_config="${mihomo_config}.tsdns.tmp"
+  if grep -q '^[[:space:]]*nameserver-policy:' "${mihomo_config}" 2>/dev/null; then
+    awk '
+      !done && /^[[:space:]]*nameserver-policy:/ {
+        print
+        print "    \"+.ts.net\": [100.100.100.100]"
+        done=1
+        next
+      }
+      { print }
+    ' "${mihomo_config}" > "${tmp_config}" 2>/dev/null
+  else
+    awk '
+      !done && has_filter != "true" && /^dns:/ {
+        print
+        print "  nameserver-policy:"
+        print "    \"+.ts.net\": [100.100.100.100]"
+        done=1
+        next
+      }
+      { print }
+    ' "${mihomo_config}" > "${tmp_config}" 2>/dev/null
+  fi
+  if [ -s "${tmp_config}" ] && grep -q 'ts\.net' "${tmp_config}" 2>/dev/null; then
+    cat "${tmp_config}" > "${mihomo_config}"
+    log Info "Tailscale: 已为 mihomo DNS 注入 +.ts.net -> 100.100.100.100 (MagicDNS) 策略。"
+  fi
+  rm -f "${tmp_config}"
+}
+
+# Tailscale control/DERP hostnames must not get fake IPs: tailscaled
+# dials them directly (or via proxy env), and a fake-ip answer makes
+# login impossible in fake-ip setups (verified on device:
+# controlplane.tailscale.com -> 198.18.x.x unreachable). Entries are
+# exact hosts plus '*.tailscale.com' (one label: derpN.tailscale.com
+# etc.; mihomo requires '*' to occupy a whole label, 'derp*' is
+# invalid). Narrower than '+.tailscale.com' (apex + any depth).
+# Idempotent; existing broader entries make this a no-op. Skipped in
+# fake-ip-filter-mode: whitelist, where listing means the opposite.
+tailscale_fakeip_mihomo() {
+  tailscale_magicdns_enabled || return 0
+  if grep -Eq '^[[:space:]]*fake-ip-filter-mode:[[:space:]]*whitelist' "${mihomo_config}" 2>/dev/null; then
+    log Warning "Tailscale: mihomo fake-ip-filter-mode 为 whitelist，未注入 tailscale.com 豁免（语义相反），请自行确保 controlplane.tailscale.com 不走 fake-ip。"
+    return 0
+  fi
+  if grep -Eq "['\"]?(\+\.tailscale\.com|\*\.tailscale\.com)['\"]?" "${mihomo_config}" 2>/dev/null; then
+    return 0
+  fi
+  if ! grep -q '^dns:' "${mihomo_config}" 2>/dev/null; then
+    log Warning "Tailscale: mihomo 配置无 dns 段，未注入 fake-ip 豁免，controlplane.tailscale.com 可能被 fake-ip 劫持。"
+    return 0
+  fi
+  if grep -Eq '^[[:space:]]*fake-ip-filter:[[:space:]]*\[' "${mihomo_config}" 2>/dev/null; then
+    log Warning "Tailscale: mihomo fake-ip-filter 为行内写法，未自动注入，请手动加入 controlplane.tailscale.com 等条目。"
+    return 0
+  fi
+  local entries=""
+  local e
+  for e in controlplane.tailscale.com login.tailscale.com log.tailscale.com '*.tailscale.com'; do
+    if ! grep -Fq "${e}" "${mihomo_config}" 2>/dev/null; then
+      entries="${entries}${e} "
+    fi
+  done
+  [ -n "${entries}" ] || return 0
+  local tmp_config="${mihomo_config}.tsfakeip.tmp"
+  local has_filter="false"
+  grep -Eq '^[[:space:]]*fake-ip-filter:[[:space:]]*$' "${mihomo_config}" 2>/dev/null && has_filter="true"
+  awk -v entries="${entries}" -v has_filter="${has_filter}" '
+    BEGIN { n = split(entries, arr, " ") }
+    !done && has_filter == "true" && /^[[:space:]]*fake-ip-filter:[[:space:]]*$/ {
+      print
+      match($0, /^[[:space:]]*/)
+      indent = substr($0, 1, RLENGTH) "  "
+      for (i = 1; i <= n; i++) if (arr[i] != "") print indent "- \"" arr[i] "\""
+      done = 1
+      next
+    }
+    !done && has_filter != "true" && /^dns:/ {
+      print
+      print "  fake-ip-filter:"
+      for (i = 1; i <= n; i++) if (arr[i] != "") print "    - \"" arr[i] "\""
+      done = 1
+      next
+    }
+    { print }
+  ' "${mihomo_config}" > "${tmp_config}" 2>/dev/null
+  if [ -s "${tmp_config}" ] && grep -Fq 'controlplane.tailscale.com' "${tmp_config}" 2>/dev/null; then
+    cat "${tmp_config}" > "${mihomo_config}"
+    log Info "Tailscale: 已为 mihomo fake-ip-filter 注入 tailscale.com 控制面/DERP 豁免。"
+  fi
+  rm -f "${tmp_config}"
+}
+
+tailscale_magicdns_singbox() {
+  local yq_bin="$1"
+  tailscale_magicdns_enabled || return 0
+  # User already routes ts.net somewhere: respect it.
+  if grep -q '"ts\.net"' "${sing_work_config}" 2>/dev/null; then
+    return 0
+  fi
+  if ! grep -q '"tailscale-magicdns"' "${sing_work_config}" 2>/dev/null; then
+    ${yq_bin} '.dns.servers = ((.dns.servers // []) + [{"tag": "tailscale-magicdns", "type": "udp", "server": "100.100.100.100"}])' -i --output-format=json "${sing_work_config}" 2>/dev/null
+  fi
+  ${yq_bin} '.dns.rules = ([{"domain_suffix": ["ts.net"], "server": "tailscale-magicdns"}] + (.dns.rules // []))' -i --output-format=json "${sing_work_config}" 2>/dev/null
+  log Info "Tailscale: 已为 sing-box DNS 注入 ts.net -> 100.100.100.100 (MagicDNS) 规则。"
+}
+
+# --- MCP controller lockdown (only when mcp_enable=true) ---
+mcp_lockdown_enabled() {
+  [ "${mcp_enable}" = "true" ] && [ "${mcp_lockdown_controller}" != "false" ]
+}
+
+mcp_controller_secret() {
+  local secret_file="${box_dir}/mcp.controller-secret"
+  local secret=""
+  if [ -f "${secret_file}" ]; then
+    secret=$(cat "${secret_file}" 2>/dev/null)
+  fi
+  if [ -z "${secret}" ]; then
+    secret=$(head -c 32 /dev/urandom | base64 2>/dev/null | tr '+/' '-_' | tr -d '=\n')
+    ( umask 077; printf '%s\n' "${secret}" > "${secret_file}" )
+  fi
+  chmod 600 "${secret_file}" 2>/dev/null
+  printf '%s' "${secret}"
+}
+
+
+# Print the last non-empty top-level YAML scalar for a key, unquoted
+# (handles 'x', "x", x # comment, secret: ""). Used by the controller
+# lockdown so a quoted default ('0.0.0.0:9090') is still recognized
+# and an empty secret (secret: "") is not mistaken for a real one.
+yaml_top_scalar() {
+  busybox awk -v key="$2" '
+    index($0, key ":") == 1 {
+      v = substr($0, length(key) + 2)
+      sub(/^[ \t]+/, "", v)
+      sub(/\r$/, "", v)
+      if (v ~ /^"/) {
+        rest = substr(v, 2); out = ""
+        while (length(rest) > 0) {
+          c = substr(rest, 1, 1)
+          if (c == "\\") { out = out substr(rest, 2, 1); rest = substr(rest, 3); continue }
+          if (c == "\"") break
+          out = out c; rest = substr(rest, 2)
+        }
+        v = out
+      } else if (v ~ /^'\''/) {
+        rest = substr(v, 2); out = ""
+        while (length(rest) > 0) {
+          c = substr(rest, 1, 1)
+          if (c == "'\''") {
+            if (substr(rest, 2, 1) == "'\''") { out = out "'\''"; rest = substr(rest, 3); continue }
+            break
+          }
+          out = out c; rest = substr(rest, 2)
+        }
+        v = out
+      } else {
+        sub(/[ \t]+#.*$/, "", v)
+        sub(/[ \t]+$/, "", v)
+      }
+      if (v != "" && v != "~" && v != "null") last = v
+    }
+    END { print last }
+  ' "$1" 2>/dev/null
+}
+
+# mihomo controller lockdown. Only the unauthenticated default
+# (0.0.0.0:9090 / :9090 / [::]:9090 without secret) or a missing
+# controller is rewritten; a user-customized address with a secret is
+# left byte-identical, a customized address without secret only warns.
+mcp_lockdown_mihomo() {
+  mihomo_external_controller=$(yaml_top_scalar "${mihomo_config}" "external-controller")
+  mihomo_controller_secret=$(yaml_top_scalar "${mihomo_config}" "secret")
+  if mcp_lockdown_enabled; then
+    mcp_secret=$(mcp_controller_secret)
+    case "${mihomo_external_controller}" in
+      ""|0.0.0.0:9090|:9090|\[::\]:9090)
+        if [ -n "${mihomo_external_controller}" ] && [ -n "${mihomo_controller_secret}" ]; then
+          # Default address but user set a secret: authenticated
+          # already, leave it (LAN dashboard keeps working).
+          :
+        elif [ -z "${mihomo_external_controller}" ]; then
+          printf "\nexternal-controller: 127.0.0.1:9090\n" >> "${mihomo_config}"
+        else
+          sed_file_if_changed "${mihomo_config}" -e 's|^external-controller:.*|external-controller: 127.0.0.1:9090|'
+        fi
+        if [ -z "${mihomo_controller_secret}" ]; then
+          if grep -q '^secret:' "${mihomo_config}" 2>/dev/null; then
+            # Existing empty secret line: fill it instead of appending
+            # a duplicate key.
+            sed_file_if_changed "${mihomo_config}" -e "s|^secret:.*|secret: ${mcp_secret}|"
+          else
+            printf "\nsecret: %s\n" "${mcp_secret}" >> "${mihomo_config}"
+          fi
+        fi
+        if [ -z "${mihomo_external_controller}" ] || [ -z "${mihomo_controller_secret}" ]; then
+          log Info "MCP: mihomo external-controller 已收口到 127.0.0.1:9090 并设置 secret（局域网 dashboard 不再可用）。"
+        fi
+        ;;
+      *)
+        if [ -z "${mihomo_controller_secret}" ]; then
+          log Warning "MCP: mihomo external-controller 为自定义地址 ${mihomo_external_controller} 且无 secret，未自动修改，请自行评估暴露风险。"
+        fi
+        ;;
+    esac
+  elif [ -z "${mihomo_external_controller}" ]; then
+    printf "\nexternal-controller: 0.0.0.0:9090" >> "${mihomo_config}"
+  fi
+}
+
+# sing-box: enable clash_api on loopback with secret, or lock down the
+# default 0.0.0.0:9090-without-secret. User-customized values are kept.
+mcp_lockdown_singbox() {
+  local yq_bin="$1"
+  mcp_lockdown_enabled || return 0
+  local secret current current_secret
+  secret=$(mcp_controller_secret)
+  current=$(busybox grep -o '"external_controller"[[:space:]]*:[[:space:]]*"[^"]*"' "${sing_work_config}" 2>/dev/null | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+  current_secret=$(busybox grep -o '"secret"[[:space:]]*:[[:space:]]*"[^"]*"' "${sing_work_config}" 2>/dev/null | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+  if [ -z "${current}" ] || { [ "${current}" = "0.0.0.0:9090" ] && [ -z "${current_secret}" ]; }; then
+    ${yq_bin} '.experimental.clash_api.external_controller = "127.0.0.1:9090"' -i --output-format=json "${sing_work_config}" 2>/dev/null
+    ${yq_bin} ".experimental.clash_api.secret = \"${secret}\"" -i --output-format=json "${sing_work_config}" 2>/dev/null
+    log Info "MCP: sing-box clash_api 已收口到 127.0.0.1:9090 并设置 secret（局域网 dashboard 不再可用）。"
+  elif [ -z "${current_secret}" ]; then
+    log Warning "MCP: sing-box clash_api 为自定义地址 ${current} 且无 secret，未自动修改，请自行评估暴露风险。"
+  fi
+}
+
 prepare_singbox() {
   # 检查配置文件
   if ! [ -f "${sing_config}" ]; then
@@ -715,7 +967,7 @@ prepare_singbox() {
   tun_stack="$(tun_effective_stack)"
   stack="${tun_stack}"
   if tun_should_force_gvisor; then
-    log Info "检测到 TUN + 大陆IP分流，已将 sing-box 协议栈调整为 gvisor。"
+    log Info "检测到 TUN 手动路由(大陆IP分流或 Tailscale)，已将 sing-box 协议栈调整为 gvisor。"
   fi
 
   sing_prepare_work_config "${yq}"
@@ -756,7 +1008,7 @@ EOF
       sing_set_tun_stack "${yq}" "${tun_stack}"
     else
       sing_set_tun_auto_route "${yq}" "true"
-      log Info "TUN 未启用大陆 IP 分流，保留 sing-box 现有 TUN 路由与协议栈配置。"
+      log Info "TUN 未启用手动路由(无大陆IP分流且未开 Tailscale)，保留 sing-box 现有 TUN 路由与协议栈配置。"
     fi
   else
     sing_ensure_inbound "${yq}" "tproxy" '{"type": "tproxy", "tag": "tproxy-in", "listen": "::", "listen_port": '"${tproxy_port}"'}' "Tproxy"
@@ -792,6 +1044,9 @@ EOF
     sing_delete_inbound "${yq}" "redirect"
   fi
 
+  mcp_lockdown_singbox "${yq}"
+  tailscale_magicdns_singbox "${yq}"
+
   sing_validate_and_commit_work_config
 }
 
@@ -805,11 +1060,13 @@ prepare_mihomo() {
     log Info "检测到配置 ${mihomo_config}"
   fi
 
-  # 写入 external_controller，如未配置
-  mihomo_external_controller=$(busybox awk '!/^ *#/ && /external-controller: /{print $1}' "${mihomo_config}")
-  if [ -z "${mihomo_external_controller}" ]; then
-    printf "\nexternal-controller: 0.0.0.0:9090" >> "${mihomo_config}"
-  fi
+  # 写入 external_controller，如未配置。
+  # MCP 启用且收口开启时：改为仅本机监听并设置 secret，避免局域网无鉴权
+  # 调用 controller API。用户已自定义地址/secret 时不覆盖。
+  mcp_lockdown_mihomo
+
+  tailscale_magicdns_mihomo
+  tailscale_fakeip_mihomo
 
   # 写入 external_ui，如未配置
   mihomo_external_ui=$(busybox awk '!/^ *#/ && /external-ui: /{print $1}' "${mihomo_config}")
@@ -843,7 +1100,7 @@ prepare_mihomo() {
     mihomo_tun_stack="$(tun_effective_stack)"
     stack="${mihomo_tun_stack}"
     if tun_should_force_gvisor; then
-      log Info "检测到 TUN + 大陆IP分流，已将 mihomo 协议栈调整为 gvisor。"
+      log Info "检测到 TUN 手动路由(大陆IP分流或 Tailscale)，已将 mihomo 协议栈调整为 gvisor。"
     fi
     mihomo_tun_status=$(busybox awk '!/^ *#/ && /tun:/ { getline; split($0, arr, ": "); print arr[2]; found=1; exit } END{ if (!found) print "" }' "${mihomo_config}" 2>/dev/null)
     # 写入 TUN 配置，如未配置
@@ -872,7 +1129,7 @@ prepare_mihomo() {
       sed_file_if_changed "${mihomo_config}" -e "/^tun:/,/^[^ ]/ { s/^[[:space:]]*stack:.*/  stack: ${mihomo_tun_stack}/; s/^[[:space:]]*auto-route:.*/  auto-route: ${mihomo_tun_auto_route}/; s/^[[:space:]]*strict-route:.*/  strict-route: ${mihomo_tun_strict_route}/; s/^[[:space:]]*auto-redirect:.*/  auto-redirect: ${mihomo_tun_auto_redirect}/; s/^[[:space:]]*auto-detect-interface:.*/  auto-detect-interface: ${mihomo_tun_auto_detect_interface}/; }"
     else
       sed_file_if_changed "${mihomo_config}" -e "/^tun:/,/^[^ ]/ { s/^[[:space:]]*auto-route:.*/  auto-route: true/; s/^[[:space:]]*auto-detect-interface:.*/  auto-detect-interface: true/; }"
-      log Info "TUN 未启用大陆 IP 分流，保留 Mihomo 现有 TUN 路由与协议栈配置。"
+      log Info "TUN 未启用手动路由(无大陆IP分流且未开 Tailscale)，保留 Mihomo 现有 TUN 路由与协议栈配置。"
     fi
 
     if [ "${proxy_mode}" = "core" ]; then

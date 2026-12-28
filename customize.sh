@@ -62,6 +62,23 @@ set_perm_recursive /data/adb/box/scripts/ 0 3005 0755 0700
 set_perm ${service_dir}/box_service.sh 0 0 0755
 set_perm $MODPATH/uninstall.sh 0 0 0755
 chmod ugo+x ${service_dir}/box_service.sh $MODPATH/uninstall.sh /data/adb/box/scripts/*
+# MCP server (optional, disabled by default via mcp_enable in settings.ini)
+if [ -d "$MODPATH/mcp" ]; then
+  set_perm_recursive $MODPATH/mcp 0 0 0755 0755
+  chmod ugo+x $MODPATH/mcp/box.mcp 2>/dev/null
+  chmod ugo+x $MODPATH/mcp/box-mcp 2>/dev/null
+fi
+# Tailscale (optional, disabled by default via tailscale_enable in settings.ini)
+if [ -d "$MODPATH/tailscale" ]; then
+  set_perm_recursive $MODPATH/tailscale 0 0 0755 0755
+  chmod ugo+x $MODPATH/tailscale/box.tailscale 2>/dev/null
+  chmod ugo+x $MODPATH/tailscale/tailscale 2>/dev/null
+  chmod ugo+x $MODPATH/tailscale/tailscaled 2>/dev/null
+fi
+case "$(uname -m)" in
+  aarch64|arm64) ;;
+  *) ui_print "! 当前架构 $(uname -m) 不是 arm64，MCP 与 Tailscale 服务不可用（不影响代理功能）。" ;;
+esac
 
 KEY_LISTENER_PID=""
 KEY_FIFO=""
@@ -297,13 +314,25 @@ if [ "${backup_box}" = "true" ]; then
   for dir in mihomo xray v2fly sing-box hysteria; do
     restore_config_dir "$dir"
   done
+  # Tailscale node state: restoring it keeps the device identity across
+  # upgrades, so no re-login is needed.
+  if [ -d "${temp_dir}/tailscale-state" ]; then
+    ui_print "  - 恢复 tailscale-state 目录配置"
+    mkdir -p /data/adb/box/tailscale-state
+    cp -af "${temp_dir}/tailscale-state/." "/data/adb/box/tailscale-state/"
+  fi
+  chmod 700 /data/adb/box/tailscale-state 2>/dev/null
 
   ui_print "  - 恢复根目录配置文件"
-  for conf_file in ap.list.cfg package.list.cfg gid.list.cfg crontab.cfg; do
+  for conf_file in ap.list.cfg package.list.cfg gid.list.cfg crontab.cfg mcp.token mcp.controller-secret tailscale.authkey; do
     if [ -f "${temp_dir}/${conf_file}" ]; then
       cp -f "${temp_dir}/${conf_file}" "/data/adb/box/${conf_file}"
     fi
   done
+  # MCP/Tailscale credentials stay root-only across upgrades
+  chmod 600 /data/adb/box/mcp.token 2>/dev/null
+  chmod 600 /data/adb/box/mcp.controller-secret 2>/dev/null
+  chmod 600 /data/adb/box/tailscale.authkey 2>/dev/null
 
   restore_binary() {
     local bin_path_fragment="$1"
@@ -352,4 +381,8 @@ if [ "$backup_box" = "true" ] && [ -n "$temp_dir" ] && [ -d "$temp_dir" ]; then
   fi
 fi
 
+ui_print "- MCP 服务默认关闭。如需启用，阅读 docs/mcp.md 后将"
+ui_print "  /data/adb/box/settings.ini 中 mcp_enable 改为 true 并重启。"
+ui_print "- Tailscale 默认关闭。如需启用，阅读 docs/tailscale.md 后将"
+ui_print "  settings.ini 中 tailscale_enable 改为 true 并重启。"
 ui_print "- 安装完成，请重启设备。"

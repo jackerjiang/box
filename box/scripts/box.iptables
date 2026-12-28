@@ -19,6 +19,9 @@ tun_route_pref="99"
 # 是否通过 iptables 规则拦截 QUIC。开启后，部分仅支持 QUIC 的站点可能无法访问。
 quic=${quic:-"enable"}
 performance_mode=${performance_mode:-"false"}
+tailscale_enable=${tailscale_enable:-"false"}
+# tailscaled 给自身 socket 打的 SO_MARK（0x80000/0xff0000）
+tailscale_fwmark="524288/16711680"
 proxy_tcp=${proxy_tcp:-"true"}
 proxy_udp=${proxy_udp:-"true"}
 dns_hijack_tcp=${dns_hijack_tcp:-"true"}
@@ -125,6 +128,38 @@ is_box_custom_chain() {
       return 1
       ;;
   esac
+}
+
+# Tailscale 共存豁免（仅 tailscale_enable=true 时生效）。
+# 必须排在 DNS 劫持规则之前：各链的 DNS 规则在 common bypass 之前，
+# 发往 MagicDNS 的查询否则会被先劫持给核心。
+# - fwmark RETURN: tailscaled 自身流量（控制面/DERP/WireGuard 端点，
+#   都是公网 IP）不被透明代理捕获，避免回环。它以 root 运行，
+#   不能按 uid 0 整体绕过，故用它自带的 SO_MARK 0x80000 识别。
+#   本机发出流量在 BOX_LOCAL/OUTPUT 侧命中；PREROUTING 侧（BOX_EXTERNAL）
+#   入站包不带此 mark，通常不命中，保留是为了子网路由转发等场景对称。
+# - MagicDNS RETURN: 100.100.100.100（v6: fd7a:115c:a1e0::53）的
+#   DNS 查询直达 tailscaled，不进核心 DNS 劫持。
+# - tailnet 网段 RETURN: 100.64.0.0/10（v6: fd7a:115c:a1e0::/48）
+#   整体不进透明代理。TPROXY/Redirect 的 common bypass 本已包含，
+#   这里提前到链头是为了 TUN 白名单模式（先按 uid 打 tun_route
+#   mark 再看目的地址）下也不被打标进核心 TUN，以及性能链跳转前
+#   就放行。
+# 规则都加在既有自定义链内，清理时随整链 flush 对称移除。
+append_tailscale_bypass_rules() {
+  local table_name="$1"
+  local chain_name="$2"
+  [ "${tailscale_enable}" = "true" ] || return 0
+  ensure_rule_append "${table_name}" "${chain_name}" -m mark --mark "${tailscale_fwmark}" -j RETURN
+  if [ "${iptables}" = "$IPV" ]; then
+    ensure_rule_append "${table_name}" "${chain_name}" -d 100.64.0.0/10 -j RETURN
+    ensure_rule_append "${table_name}" "${chain_name}" -p udp -d 100.100.100.100 --dport 53 -j RETURN
+    ensure_rule_append "${table_name}" "${chain_name}" -p tcp -d 100.100.100.100 --dport 53 -j RETURN
+  else
+    ensure_rule_append "${table_name}" "${chain_name}" -d fd7a:115c:a1e0::/48 -j RETURN
+    ensure_rule_append "${table_name}" "${chain_name}" -p udp -d fd7a:115c:a1e0::53 --dport 53 -j RETURN
+    ensure_rule_append "${table_name}" "${chain_name}" -p tcp -d fd7a:115c:a1e0::53 --dport 53 -j RETURN
+  fi
 }
 
 add_core_bypass_rule() {
@@ -517,6 +552,7 @@ setup_nat_dns_hijack() {
       ensure_rule_append nat "${chain_name}" -i "${ignore}" -j RETURN
     done
   fi
+  append_tailscale_bypass_rules nat "${chain_name}"
   if dns_tcp_enabled; then
     ensure_rule_append nat "${chain_name}" -p tcp --dport 53 -j REDIRECT --to-ports "${dns_port}"
   fi
@@ -647,6 +683,7 @@ setup_nat_dns_forward() {
       ensure_rule_append nat "${chain_name}" -i "${ignore}" -j RETURN
     done
   fi
+  append_tailscale_bypass_rules nat "${chain_name}"
   if dns_udp_enabled; then
     ensure_rule_append nat "${chain_name}" -p udp --dport 53 -j REDIRECT --to-ports "${dns_port}"
   fi
@@ -1536,6 +1573,7 @@ setup_redirect_perf_external_chain() {
 
   setup_external_chain_common nat BOX_EXTERNAL
   apply_redirect_reply_bypass_rules BOX_EXTERNAL
+  append_tailscale_bypass_rules nat BOX_EXTERNAL
   ensure_dns_nat_hijack
   setup_perf_dest_chain nat "${ip_chain}"
   setup_perf_pre_if_chain nat "${if_chain}"
@@ -1560,6 +1598,7 @@ setup_redirect_perf_local_chain() {
 
   setup_local_chain_common nat BOX_LOCAL
   apply_redirect_reply_bypass_rules BOX_LOCAL
+  append_tailscale_bypass_rules nat BOX_LOCAL
   append_cnip_force_proxy_local_rules nat BOX_LOCAL redirect
   setup_perf_dest_chain nat "${ip_chain}"
   setup_perf_out_app_chain nat "${app_chain}"
@@ -1596,6 +1635,7 @@ setup_tproxy_perf_external_chain() {
   setup_perf_pre_if_chain mangle "${if_chain}"
 
   apply_tproxy_reply_bypass_rules BOX_EXTERNAL
+  append_tailscale_bypass_rules mangle BOX_EXTERNAL
   apply_mangle_dns_rules BOX_EXTERNAL tproxy
   apply_tproxy_ipv6_fakeip_rules BOX_EXTERNAL tproxy
 
@@ -1624,6 +1664,7 @@ setup_tproxy_perf_local_chain() {
   setup_perf_out_app_chain mangle "${app_chain}"
 
   apply_tproxy_reply_bypass_rules BOX_LOCAL
+  append_tailscale_bypass_rules mangle BOX_LOCAL
   apply_tproxy_ipv6_fakeip_rules BOX_LOCAL mark
   append_cnip_force_proxy_local_rules mangle BOX_LOCAL mark
 
@@ -1650,6 +1691,7 @@ setup_tproxy_external_chain() {
 
   setup_external_chain_common mangle BOX_EXTERNAL
   apply_tproxy_reply_bypass_rules BOX_EXTERNAL
+  append_tailscale_bypass_rules mangle BOX_EXTERNAL
   apply_mangle_dns_rules BOX_EXTERNAL tproxy
   apply_tproxy_ipv6_fakeip_rules BOX_EXTERNAL tproxy
   append_common_bypass_rules mangle BOX_EXTERNAL
@@ -1667,6 +1709,7 @@ setup_tproxy_local_chain() {
 
   setup_local_chain_common mangle BOX_LOCAL
   apply_tproxy_reply_bypass_rules BOX_LOCAL
+  append_tailscale_bypass_rules mangle BOX_LOCAL
   apply_mangle_dns_rules BOX_LOCAL mark
   apply_tproxy_ipv6_fakeip_rules BOX_LOCAL mark
   append_cnip_force_proxy_local_rules mangle BOX_LOCAL mark
@@ -1757,6 +1800,7 @@ setup_redirect_local_chain() {
 
   setup_local_chain_common nat BOX_LOCAL
   apply_redirect_reply_bypass_rules BOX_LOCAL
+  append_tailscale_bypass_rules nat BOX_LOCAL
   append_cnip_force_proxy_local_rules nat BOX_LOCAL redirect
   append_common_bypass_rules nat BOX_LOCAL
   apply_redirect_connmark_restore_rules BOX_LOCAL
@@ -1773,6 +1817,7 @@ setup_redirect_external_chain() {
 
   setup_external_chain_common nat BOX_EXTERNAL
   apply_redirect_reply_bypass_rules BOX_EXTERNAL
+  append_tailscale_bypass_rules nat BOX_EXTERNAL
   ensure_dns_nat_hijack
   append_common_bypass_rules nat BOX_EXTERNAL
   apply_ignored_external_interfaces nat BOX_EXTERNAL
@@ -2114,6 +2159,7 @@ intranet=(
 intranet+=($(collect_dynamic_ipv4_bypass_subnets))
 
 intranet6=(
+  fd7a:115c:a1e0::/48
   ::/128
   ::1/128
   ::ffff:0:0/96
@@ -2313,10 +2359,12 @@ start_tun_bypass() {
   ensure_chain mangle "${out_chain}"
 
   ensure_rule_append mangle "${pre_chain}" -i "${tun_device}" -j RETURN
+  append_tailscale_bypass_rules mangle "${pre_chain}"
   append_tun_dns_rules "${pre_chain}"
   append_tun_bypass_destination_rules "${pre_chain}"
 
   append_tun_core_bypass_rules "${out_chain}"
+  append_tailscale_bypass_rules mangle "${out_chain}"
   append_tun_dns_rules "${out_chain}"
   append_cnip_force_proxy_tun_rules "${out_chain}"
   append_tun_proxy_mode_rules "${out_chain}"
@@ -2547,10 +2595,24 @@ apply_tun_family() {
     return 1
   fi
 
-  if [ "${bypass_cn_ip}" != "true" ]; then
+  # TUN bypass 链的启动条件: 大陆 IP 分流开启, 或内置 Tailscale
+  # 开启。后者不能依赖核心规则放行 tailnet: 无 CNIP 时若不装
+  # bypass 链, tailnet/MagicDNS 流量会进核心 TUN 靠规则决定去向
+  # (白名单模式还会先被打 tun_route mark)。装链后由链头豁免规则
+  # (fwmark/tailnet 网段/MagicDNS RETURN) 在打标前放行, 其余流量
+  # 按既有 destination/proxy_mode 规则打标导流; 核心侧由
+  # box.service 同步关闭 auto-route 改手动路由 (见
+  # tun_requires_manual_routing)。
+  if [ "${bypass_cn_ip}" != "true" ] && [ "${tailscale_enable}" != "true" ]; then
     stop_tun_bypass > /dev/null 2>&1
     log Info "$(tun_bypass_family_label) TUN 规则创建完成。"
     return 0
+  fi
+  if [ "${bypass_cn_ip}" != "true" ] && [ "${tailscale_enable}" = "true" ]; then
+    log Info "$(tun_bypass_family_label) TUN + Tailscale(无大陆IP分流): 强制安装 bypass 链放行 tailnet/MagicDNS。"
+    if [ "${auto_modify_config:-true}" != "true" ]; then
+      log Warning "auto_modify_config=false: 核心 TUN 的 auto-route/auto_route 不会被自动关闭, 可能与 bypass 链手动路由冲突。请自行在核心配置中关闭 auto-route/auto_route(或给 tun 配 route-exclude-address 排除 100.64.0.0/10 与 fd7a:115c:a1e0::/48), 否则 tailnet 共存不保证。"
+    fi
   fi
 
   if start_tun_bypass; then

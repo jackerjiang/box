@@ -1,6 +1,6 @@
 {
-  "version": "1.2.8",
-  "versionCode": "20260613",
-  "zipUrl": "https://github.com/boxproxy/box/releases/download/1.2.8/box-1.2.8.zip",
-  "changelog": "https://github.com/boxproxy/box/raw/master/CHANGELOG.md"
+  "version": "1.2.8-mcp12",
+  "versionCode": "20261239",
+  "zipUrl": "https://github.com/jackerjiang/box/releases/download/1.2.8-mcp12/box-1.2.8-mcp12.zip",
+  "changelog": "https://raw.githubusercontent.com/jackerjiang/box/master/CHANGELOG.md"
 }

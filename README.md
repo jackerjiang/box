@@ -7,6 +7,23 @@
 - [CHIZI-0618/AndroidTProxyShell](https://github.com/CHIZI-0618/AndroidTProxyShell)
 - [taamarin/box_for_magisk](https://github.com/taamarin/box_for_magisk)
 
+## Fork 说明（jackerjiang/box）
+
+本仓库是 [boxproxy/box](https://github.com/boxproxy/box) 的 fork，在上游
+基础上新增：
+
+- **MCP Server**（`mcp/box-mcp`，Go arm64）：白名单工具远程诊断与运维
+  Box（只读默认、写权限分级门控、整份配置脱敏读写、match_rule 本地
+  求值含 mrs 规则集），独立于代理核心运行。见 [docs/mcp.md](docs/mcp.md)。
+- **系统级 Tailscale**（root `tailscaled`）：整机加入 tailnet，与
+  TUN/TPROXY 共存处理（fwmark 豁免、MagicDNS、goto 路由影子）。
+  见 [docs/tailscale.md](docs/tailscale.md)。
+- 设计与现状记录见 [docs/design.md](docs/design.md)。
+
+MCP 与 Tailscale 均默认关闭，需在 `settings.ini` 显式开启。模块更新源
+为本 fork 的 `update.json`，发布包见本仓库 Releases。以下为上游原有
+说明。
+
 ## 项目定位
 
 本仓库主要提供：

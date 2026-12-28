@@ -1,0 +1,5 @@
+mcp/box-mcp
+mcp-src/boxmcp
+*.zip
+tailscale/tailscale
+tailscale/tailscaled
