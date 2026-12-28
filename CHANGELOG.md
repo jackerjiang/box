@@ -1,7 +1,7 @@
-#### Changelog 1.2.8-mcp13 - 28-12-2026
-- 作者改为 Jacker
-- versionCode 统一为日期+序号方案
-- Release 说明生成范围修正
+#### Changelog 1.2.8-mcp14 - 29-12-2026
+- 模块名改为 Box MCP（module.prop name/description，id 不变，升级不丢配置）
+- WebUI 落地页：核心/MCP/Tailscale 状态、token 脱敏显示、MCP/写权限/Tailscale 一键开关（KernelSU/APatch ksu 桥，操作前确认），保留打开核心面板入口；box.tool webroot 改为注入面板地址占位，不再纯跳转/覆盖页面
+- 发布工程：Release 附 SHA256SUMS 校验文件；新增 upstream-check workflow（每周一+手动）检查上游 boxproxy/box 新提交，落后时开/更新去重 Issue 提醒，不自动合并
 
 #### Changelog 1.2.8-mcp13 - 29-12-2026
 - module.prop 作者改为 Jacker（安装后模块列表显示；README/致谢上游出处保留）

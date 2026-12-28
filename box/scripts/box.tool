@@ -1414,45 +1414,25 @@ cgroup_cpuset() {
 }
 
 webroot() {
+  # The landing page ships in the module (webroot/index.html): MCP /
+  # Tailscale / core status plus toggles via the KernelSU/APatch ksu
+  # bridge. Here we only inject the core panel URL into its
+  # __BOX_PANEL_URL__ placeholder line; never overwrite the page.
   ip_port=$(if [ "${bin_name}" = "mihomo" ]; then busybox awk '/external-controller:/ {print $2}' "${mihomo_config}"; else busybox awk -F'[:,]' '/"external_controller"/ {print $2":"$3}' "${sing_config}" | sed 's/^[ \t]*//;s/"//g'; fi;)
-  secret=$(if [ "${bin_name}" = "mihomo" ]; then busybox awk '/^secret:/ {print $2}' "${mihomo_config}" | sed 's/"//g'; else busybox awk -F'"' '/"secret"/ {print $4}' "${sing_config}" | head -n 1; fi;)
   path_webroot="/data/adb/modules/box_for_root/webroot/index.html"
-  touch "$path_webroot"
-  if [[ "${bin_name}" = @(mihomo|sing-box) ]]; then
-    echo -e '
-  <!DOCTYPE html>
-  <script>
-      document.location = 'http://127.0.0.1:9090/ui/'
-  </script>
-  </html>
-  ' > $path_webroot
-    sed -i "s#document\.location =.*#document.location = 'http://$ip_port/ui/'#" $path_webroot
-  else
-   echo -e '
-  <!DOCTYPE html>
-  <html lang="zh-CN">
-  <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>不支持WebUI</title>
-      <style>
-          body {
-              font-family: Arial, sans-serif;
-              text-align: center;
-              padding: 50px;
-          }
-          h1 {
-              color: red;
-          }
-      </style>
-  </head>
-  <body>
-      <h1>不支持WebUI</h1>
-      <p>抱歉，xray/v2ray 不支持所需的WebUI功能。</p>
-  </body>
-  </html>' > $path_webroot
+  if [ ! -f "$path_webroot" ] || ! grep -q '__BOX_PANEL_URL__' "$path_webroot"; then
+    log Warning "WebUI 落地页不存在或无占位行，跳过注入: ${path_webroot}"
+    return 0
   fi
-  log Info "已生成/更新 WebUI 页面: ${path_webroot} → http://${ip_port}/ui/ (内核: ${bin_name})"
+  # Normalize wildcard controller binds to loopback for the browser.
+  ip_port=$(echo "$ip_port" | sed 's/^0\.0\.0\.0:/127.0.0.1:/;s/^\[::\]:/127.0.0.1:/')
+  if [[ "${bin_name}" = @(mihomo|sing-box) ]] && [ -n "$ip_port" ]; then
+    panel_url="http://${ip_port}/ui/"
+  else
+    panel_url=""
+  fi
+  sed -i "s#^var PANEL_URL = .*#var PANEL_URL = \"${panel_url}\"; // __BOX_PANEL_URL__#" "$path_webroot"
+  log Info "已更新 WebUI 落地页核心面板地址: ${panel_url:-无} (内核: ${bin_name})"
 }
 
 bond0() {

@@ -1,5 +1,203 @@
 <!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Box MCP</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; line-height: 1.5; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { opacity: .65; font-size: 13px; margin-bottom: 16px; }
+  .card { border: 1px solid rgba(128,128,128,.35); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  .card h2 { font-size: 16px; margin: 0 0 8px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 14px; }
+  .row .k { opacity: .65; flex-shrink: 0; }
+  .row .v { text-align: right; word-break: break-all; }
+  .ok { color: #2e9e4f; } .bad { color: #d33; } .warn { color: #d90; }
+  button { font-size: 14px; padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(128,128,128,.5);
+           background: transparent; color: inherit; margin: 8px 8px 0 0; }
+  button:active { opacity: .6; }
+  button.primary { background: #2e7de9; border-color: #2e7de9; color: #fff; width: 100%; padding: 12px; font-size: 15px; }
+  .note { font-size: 13px; opacity: .7; }
+  #msg { font-size: 13px; min-height: 18px; margin: 8px 0; white-space: pre-wrap; word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>Box MCP</h1>
+<div class="sub" id="version">加载中…</div>
+<div id="msg"></div>
+
+<div class="card">
+  <h2>代理核心</h2>
+  <div class="row"><span class="k">核心</span><span class="v" id="core-name">-</span></div>
+  <div class="row"><span class="k">状态</span><span class="v" id="core-state">-</span></div>
+  <button class="primary" id="panel-btn">打开核心面板</button>
+  <div class="note" id="panel-note"></div>
+</div>
+
+<div class="card">
+  <h2>MCP Server</h2>
+  <div class="row"><span class="k">启用</span><span class="v" id="mcp-enable">-</span></div>
+  <div class="row"><span class="k">运行</span><span class="v" id="mcp-running">-</span></div>
+  <div class="row"><span class="k">监听</span><span class="v" id="mcp-listen">-</span></div>
+  <div class="row"><span class="k">运维写权限</span><span class="v" id="mcp-write">-</span></div>
+  <div class="row"><span class="k">配置写权限</span><span class="v" id="mcp-config-write">-</span></div>
+  <div class="row"><span class="k">Token</span><span class="v" id="mcp-token">••••••••</span></div>
+  <button id="mcp-toggle">启用/停用 MCP</button>
+  <button id="mcp-write-toggle">开关运维写权限</button>
+  <button id="token-btn">显示脱敏 Token</button>
+</div>
+
+<div class="card">
+  <h2>Tailscale</h2>
+  <div class="row"><span class="k">启用</span><span class="v" id="ts-enable">-</span></div>
+  <div class="row"><span class="k">状态</span><span class="v" id="ts-state">-</span></div>
+  <div class="row"><span class="k">设备名</span><span class="v" id="ts-host">-</span></div>
+  <div class="row"><span class="k">Tailnet IP</span><span class="v" id="ts-ip">-</span></div>
+  <button id="ts-toggle">启用/停用 Tailscale</button>
+</div>
+
+<button id="refresh">刷新状态</button>
+<div class="note" id="static-note" style="display:none">
+  当前环境没有 KernelSU/APatch 的 ksu 桥（例如 Magisk 无 WebUI，或直接用浏览器打开），
+  只能显示静态说明。状态与开关请在终端用
+  /data/adb/modules/box_for_root/mcp/box.mcp status、
+  /data/adb/modules/box_for_root/tailscale/box.tailscale status 查看，
+  配置在 /data/adb/box/settings.ini。
+</div>
+
 <script>
-    document.location = 'http://127.0.0.1:9090/ui/'
+// Core panel URL; box.tool webroot rewrites this line from the core
+// config (external-controller) on core start. Empty = core has no panel.
+var PANEL_URL = "http://127.0.0.1:9090/ui/"; // __BOX_PANEL_URL__
+
+var SETTINGS = "/data/adb/box/settings.ini";
+var MODDIR = "/data/adb/modules/box_for_root";
+var state = {};
+var tokenShown = false;
+
+function $(id) { return document.getElementById(id); }
+function msg(t) { $("msg").textContent = t || ""; }
+function hasBridge() { return !!(window.ksu && typeof ksu.exec === "function"); }
+
+// KernelSU/APatch WebUI bridge: ksu.exec(cmd, callback(errno, stdout, stderr)).
+// Some bridges return a promise instead; support both.
+function exec(cmd) {
+  return new Promise(function (resolve, reject) {
+    if (!hasBridge()) { reject(new Error("no ksu bridge")); return; }
+    var done = false;
+    function finish(errno, stdout, stderr) {
+      if (!done) { done = true; resolve({ errno: errno, stdout: stdout || "", stderr: stderr || "" }); }
+    }
+    try {
+      var r = ksu.exec(cmd, finish);
+      if (r && typeof r.then === "function") {
+        r.then(function (v) { finish(v && v.errno != null ? v.errno : 0, v && v.stdout, v && v.stderr); },
+               function (e) { if (!done) { done = true; reject(e); } });
+      }
+    } catch (e) { reject(e); }
+  });
+}
+
+// One read-only command gathering key=value lines. The token is masked
+// in shell (first4…last4) so the full value never reaches the page.
+var STATUS_CMD = [
+  'S=' + SETTINGS + '; M=' + MODDIR,
+  'get() { sed -n "s/^$1=[\\"\']\\{0,1\\}\\([^\\"\']*\\)[\\"\']\\{0,1\\}.*/\\1/p" "$S" 2>/dev/null | head -n 1; }',
+  'echo "module_version=$(sed -n \'s/^version=//p\' "$M/module.prop" 2>/dev/null | head -n 1)"',
+  'for k in bin_name mcp_enable mcp_listen mcp_allow_write mcp_allow_config_write tailscale_enable tailscale_hostname; do echo "$k=$(get $k)"; done',
+  'p=$(cat /data/adb/box/run/box.pid 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "core_running=true"; echo "core_pid=$p"; else echo "core_running=false"; fi',
+  'p=$(cat /data/adb/box/run/mcp.pid 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "mcp_running=true"; else echo "mcp_running=false"; fi',
+  'j=$("$M/tailscale/tailscale" --socket=/data/adb/box/run/tailscaled.sock status --json 2>/dev/null)',
+  'echo "ts_backend=$(printf %s "$j" | tr \'\\n\' \' \' | sed -n \'s/.*"BackendState":[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
+  'echo "ts_host=$(printf %s "$j" | tr \'\\n\' \' \' | sed -n \'s/.*"HostName":[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
+  'echo "ts_ip=$(printf %s "$j" | tr \'\\n\' \' \' | sed -n \'s/.*"TailscaleIPs":[[:space:]]*\\[[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
+  't=$(cat /data/adb/box/mcp.token 2>/dev/null); if [ ${#t} -ge 8 ]; then echo "token_masked=$(printf %s "$t" | awk \'{print substr($0,1,4) "…" substr($0,length($0)-3)}\')"; else echo "token_masked="; fi'
+].join("\n");
+
+function boolText(v) { return v === "true" ? "开" : (v === "false" ? "关" : (v || "-")); }
+
+function render() {
+  $("version").textContent = state.module_version ? ("版本 " + state.module_version) : "Box MCP";
+  $("core-name").textContent = state.bin_name || "-";
+  var cs = $("core-state");
+  cs.textContent = state.core_running === "true" ? ("运行中 (pid " + (state.core_pid || "?") + ")") : "未运行";
+  cs.className = "v " + (state.core_running === "true" ? "ok" : "bad");
+  $("panel-btn").style.display = PANEL_URL ? "" : "none";
+  $("panel-note").textContent = PANEL_URL ? PANEL_URL : "当前核心无 Web 面板（仅 mihomo/sing-box 有）。";
+  $("mcp-enable").textContent = boolText(state.mcp_enable);
+  var mr = $("mcp-running");
+  mr.textContent = state.mcp_running === "true" ? "运行中" : "未运行";
+  mr.className = "v " + (state.mcp_running === "true" ? "ok" : (state.mcp_enable === "true" ? "bad" : ""));
+  $("mcp-listen").textContent = state.mcp_listen || "-";
+  $("mcp-write").textContent = boolText(state.mcp_allow_write);
+  $("mcp-config-write").textContent =
+    state.mcp_allow_config_write === "inherit" ? "inherit（跟随运维写）" : boolText(state.mcp_allow_config_write);
+  $("mcp-token").textContent = tokenShown ? (state.token_masked || "（未生成）") : "••••••••";
+  $("ts-enable").textContent = boolText(state.tailscale_enable);
+  var ts = $("ts-state");
+  ts.textContent = state.ts_backend || (state.tailscale_enable === "true" ? "未运行" : "-");
+  ts.className = "v " + (state.ts_backend === "Running" ? "ok" : (state.tailscale_enable === "true" ? "warn" : ""));
+  $("ts-host").textContent = state.ts_host || state.tailscale_hostname || "-";
+  $("ts-ip").textContent = state.ts_ip || "-";
+}
+
+function refresh() {
+  if (!hasBridge()) {
+    $("static-note").style.display = "";
+    $("version").textContent = "Box MCP（静态说明）";
+    render();
+    return;
+  }
+  msg("读取状态中…");
+  exec(STATUS_CMD).then(function (r) {
+    state = {};
+    (r.stdout || "").split("\n").forEach(function (line) {
+      var i = line.indexOf("=");
+      if (i > 0) state[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    });
+    msg("");
+    render();
+  }).catch(function (e) { msg("读取状态失败: " + e); });
+}
+
+// Toggle a whitelisted settings.ini key, then restart the owning service.
+// Commands are fixed strings; only the boolean value varies.
+function toggle(key, label, restartCmd) {
+  if (!hasBridge()) { msg("无 ksu 桥，无法操作。"); return; }
+  var next = state[key] === "true" ? "false" : "true";
+  if (!confirm(label + " 改为 " + (next === "true" ? "开" : "关") + "？将写入 settings.ini 并重启对应服务。")) return;
+  var cmd = "sed -i 's/^" + key + "=.*/" + key + "=\"" + next + "\"/' " + SETTINGS + "; " + restartCmd;
+  msg("执行中…");
+  exec(cmd).then(function (r) {
+    msg((r.stdout || "") + (r.stderr || ""));
+    setTimeout(refresh, 1500);
+  }).catch(function (e) { msg("操作失败: " + e); });
+}
+
+$("panel-btn").onclick = function () { if (PANEL_URL) document.location = PANEL_URL; };
+$("refresh").onclick = refresh;
+$("token-btn").onclick = function () {
+  tokenShown = !tokenShown;
+  $("token-btn").textContent = tokenShown ? "隐藏 Token" : "显示脱敏 Token";
+  render();
+};
+$("mcp-toggle").onclick = function () {
+  toggle("mcp_enable", "MCP 启用", MODDIR + "/mcp/box.mcp restart");
+};
+$("mcp-write-toggle").onclick = function () {
+  // Only restart MCP if it is currently running; toggling write
+  // permission must not start a deliberately stopped server.
+  toggle("mcp_allow_write", "MCP 运维写权限",
+    "p=$(cat /data/adb/box/run/mcp.pid 2>/dev/null); " +
+    "if [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null; then " + MODDIR + "/mcp/box.mcp restart; fi; true");
+};
+$("ts-toggle").onclick = function () {
+  toggle("tailscale_enable", "Tailscale 启用", MODDIR + "/tailscale/box.tailscale restart");
+};
+
+refresh();
 </script>
+</body>
 </html>
