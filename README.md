@@ -1,13 +1,8 @@
-# Box for Root
+# Box-mcp for Root
 
-`Box for Root` 是一个面向 Android Root 环境（Magisk / KernelSU / APatch）的透明代理工具箱模块。
+`Box-mcp for Root` 是一个面向 Android Root 环境（Magisk / KernelSU / APatch）的透明代理工具箱模块。
 
-项目深受以下仓库启发并在其基础上持续演进：
-- [CHIZI-0618/box4magisk](https://github.com/CHIZI-0618/box4magisk)
-- [CHIZI-0618/AndroidTProxyShell](https://github.com/CHIZI-0618/AndroidTProxyShell)
-- [taamarin/box_for_magisk](https://github.com/taamarin/box_for_magisk)
-
-## Fork 说明（jackerjiang/box）
+## Fork 说明
 
 本仓库是 [boxproxy/box](https://github.com/boxproxy/box) 的 fork，在上游
 基础上新增：
@@ -58,11 +53,6 @@ MCP 与 Tailscale 均默认关闭，需在 `settings.ini` 显式开启。模块�
 - `box.iptables`: 透明代理规则启用、重建、清理
 - `box.tool`: 订阅更新、Geo 更新、核心更新、配置检查、WebUI 相关维护
 
-## 文档与社区
-
-- Wiki: <https://github.com/boxproxy/box/wiki>
-- 更新日志: [CHANGELOG.md](./CHANGELOG.md)
-- 配套 APP / 通知频道: <https://t.me/zero_o0>
 
 ## 致谢
 
