@@ -1,5 +1,5 @@
-#### Changelog 1.2.8-mcp16 - 28-12-2026
-- 修复 WebUI 状态读取卡住（ksu.exec 回调签名）
+#### Changelog 1.2.8-mcp17 - 29-12-2026
+- 修复 WebUI Tailscale 设备名/IP 显示成 peer（如 muse）：STATUS_CMD 把 status --json 压成一行后 sed 贪婪 .* 取了最后一个 HostName/TailscaleIPs（Peer 段）；改为 awk -F 分割取首个匹配——BackendState 取顶层首个、HostName 只取 Self 段首个，IP 优先 tailscale ip -4 首行、失败回退 Self 段 TailscaleIPs 首个
 
 #### Changelog 1.2.8-mcp16 - 29-12-2026
 - 修复 WebUI 卡在「读取状态」：KernelSU/APatch ksu.exec 异步回调参数是全局函数名字符串（ksu.exec(cmd, options, callbackName)，桥回调 window[callbackName](errno,stdout,stderr)），此前传函数对象导致永不回调；exec() 改为生成唯一全局回调名注册 window[name] 并以 ksu.exec(cmd, null, name) 调用，保留 promise 返回兼容，加 8 秒超时 reject 并清理全局回调，refresh 失败显示错误；三个开关 toggle 共用 exec 一并修复

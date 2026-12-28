@@ -141,9 +141,15 @@ var STATUS_CMD = [
   'p=$(cat /data/adb/box/run/box.pid 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "core_running=true"; echo "core_pid=$p"; else echo "core_running=false"; fi',
   'p=$(cat /data/adb/box/run/mcp.pid 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "mcp_running=true"; else echo "mcp_running=false"; fi',
   'j=$("$M/tailscale/tailscale" --socket=/data/adb/box/run/tailscaled.sock status --json 2>/dev/null)',
-  'echo "ts_backend=$(printf %s "$j" | tr \'\\n\' \' \' | sed -n \'s/.*"BackendState":[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
-  'echo "ts_host=$(printf %s "$j" | tr \'\\n\' \' \' | sed -n \'s/.*"HostName":[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
-  'echo "ts_ip=$(printf %s "$j" | tr \'\\n\' \' \' | sed -n \'s/.*"TailscaleIPs":[[:space:]]*\\[[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
+  // awk -F splits on every occurrence, so $2 is the text after the FIRST
+  // match: BackendState is top-level, and HostName/TailscaleIPs are taken
+  // from the Self segment only (greedy sed .* used to grab the last peer).
+  'self=$(printf %s "$j" | tr \'\\n\' \' \' | awk -F\'"Self":\' \'{print $2}\')',
+  'echo "ts_backend=$(printf %s "$j" | tr \'\\n\' \' \' | awk -F\'"BackendState":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
+  'echo "ts_host=$(printf %s "$self" | awk -F\'"HostName":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
+  'ip4=$("$M/tailscale/tailscale" --socket=/data/adb/box/run/tailscaled.sock ip -4 2>/dev/null | head -n 1)',
+  'if [ -z "$ip4" ]; then ip4=$(printf %s "$self" | awk -F\'"TailscaleIPs":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*\\[[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1); fi',
+  'echo "ts_ip=$ip4"',
   't=$(cat /data/adb/box/mcp.token 2>/dev/null); if [ ${#t} -ge 8 ]; then echo "token_masked=$(printf %s "$t" | awk \'{print substr($0,1,4) "…" substr($0,length($0)-3)}\')"; else echo "token_masked="; fi'
 ].join("\n");
 
