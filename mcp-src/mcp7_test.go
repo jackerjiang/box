@@ -185,12 +185,26 @@ func TestGetHealthPassWarnFail(t *testing.T) {
 		case "tailscale":
 			return `{"BackendState":"Running"}`, nil
 		case "ip":
+			if strings.Join(args, " ") == "rule show pref 99" {
+				return "99:\tfrom all fwmark 0x3000000/0x3000000 lookup 2025\n", nil
+			}
+			if strings.Join(args, " ") == "route show table 2025" {
+				return "default dev meta scope link\n", nil
+			}
 			if badRules {
 				return "0:\tfrom all lookup local\n5210:\tfrom all fwmark 0x80000/0xff0000 lookup main\n5270:\tfrom all lookup 52\n", nil
 			}
 			return "0:\tfrom all lookup local\n5200:\tfrom all fwmark 0x80000/0xff0000 goto 10000\n5210:\tfrom all fwmark 0x80000/0xff0000 lookup main\n5270:\tfrom all lookup 52\n", nil
 		case "iptables", "ip6tables":
-			return "-N BOX_TUN_BYPASS_PRE\n-A BOX_TUN_BYPASS_PRE -d 100.64.0.0/10 -j RETURN\n", nil
+			joined := strings.Join(args, " ")
+			switch {
+			case strings.Contains(joined, "-S PREROUTING"):
+				return "-P PREROUTING ACCEPT\n-A PREROUTING -j BOX_TUN_BYPASS_PRE\n", nil
+			case strings.Contains(joined, "-S OUTPUT"):
+				return "-P OUTPUT ACCEPT\n-A OUTPUT -j BOX_TUN_BYPASS_OUT\n", nil
+			default:
+				return "-N BOX_TUN_BYPASS_PRE\n-A BOX_TUN_BYPASS_PRE -d 100.64.0.0/10 -j RETURN\n", nil
+			}
 		}
 		return "", fmt.Errorf("unexpected command %s %v", path, args)
 	}

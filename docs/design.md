@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp22（versionCode 2026122910）。
+> 状态截至 1.2.8-mcp23（versionCode 2026122911）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -36,7 +36,7 @@
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp22.zip`（settings 权限热重读；WebUI 四视图）：
+- 当前包 `box-1.2.8-mcp23.zip`（TUN 共存装链失败不再整链拆除；settings 权限热重读；WebUI 四视图）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -325,6 +325,14 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
   不进核心 TUN、不依赖核心规则；白名单模式也不先打 tun_route 标。
   `auto_modify_config=false` 时日志明确警告需手动关
   auto-route/auto_route 或配 route-exclude-address。
+- mcp23 装链失败处理（真机 TUN 链不存在、约 1 分钟后 tailnet
+  断连后修）：装链谓词无误，失败在处理——forward() 返回非零
+  曾一票否决装链、jump/route 失败曾整链拆除且错误被吞。现
+  forward 失败降级警告、失败保留链+jump、route replace 重试
+  并错误入日志、判定输入与装后存在验证入日志；prepare_mihomo
+  补 tun 段缺失 auto-route 等键并回读校验；box.service start
+  在 TUN 手动路由时补 iptables enable。链缺失时核心 auto-route
+  捕获默认路由含 tailnet 回包，是断连机制。
 
 ## 9. 构建与 CI
 
@@ -351,7 +359,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp22）
+## 10. 演进记录（mcp1–mcp23）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -376,12 +384,13 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp19 | 37 | WebUI 日志/节点/健康三页（segmented 四视图；日志 tail 200 行 shell 脱敏截断、节点 JS 解析 JSON Self 置顶、健康 shell 采集 JS 按 get_health 口径判定） | 以交付消息为准 |
 | mcp20 | 37 | WebUI 设备名优先 DNSName 第一段（后台改名只改 DNSName），无 DNSName 回退 HostName；节点页/状态页 Self/排序同步 | 以交付消息为准 |
 | mcp21 | 37 | settings 校验改 sh -n 语法检查兼容 shell 段（if/mkdir/数组），修复逐行 key=value 误拒真机 settings.ini；坏 shell 语法仍拦截 | 以交付消息为准 |
-| mcp22 | 37 | settings 热重读：mcp_allow_write/mcp_allow_config_write/mcp_allow_cidrs 每次请求前重读、改后即生效（修复手动改 config_write=false 不重启不生效）；解析失败保留旧值 + settings_reload_warning；enable/listen/token 仍需重启 | 以交付消息为准（当前） |
+| mcp22 | 37 | settings 热重读：mcp_allow_write/mcp_allow_config_write/mcp_allow_cidrs 每次请求前重读、改后即生效（修复手动改 config_write=false 不重启不生效）；解析失败保留旧值 + settings_reload_warning；enable/listen/token 仍需重启 | 以交付消息为准 |
+| mcp23 | 37 | TUN 共存修复：forward 失败不再否决装链、jump/route 失败保留 bypass 链不拆除、route replace 重试+错误入日志、装链判定/装后验证入日志、prepare_mihomo 补 tun 缺失 auto-route 等键并回读校验、box.service start TUN 手动路由补 iptables enable、get_health tun_bypass 查 jump+导流表 | 以交付消息为准（当前） |
 
 ⚠️ 已取代哈希警告：mcp3 曾多次重打包
 （`4d61cb98`、`7c0e1f5d`、`b2bdfa8f`、`ffa0ebc8`、`1ebcf110`），
 其中 `ffa0ebc8` 曾刷入真机、`1ebcf110` 未刷入即被 mcp4 取代；
-mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp22
+mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp23
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态
@@ -438,7 +447,9 @@ fake-ip DNS，ipv6=false，自定义 controller 端口带 secret。
 - mcp7 其余新项：config=false 时配置写拒绝而运维写可用/改回
   inherit 恢复、鉴权限速 429 与恢复、日志轮转（.1/.2 生成、
   守护进程续写）；get_health 其余检查项输出。
-- TUN 共存（无大陆 IP 分流强制 bypass）、IPv6=true。
+- TUN 共存（无大陆 IP 分流强制 bypass）：mcp22 及以前真机失败
+  （链不存在、tailnet 约 1 分钟断连），mcp23 修复待真机复测；
+  IPv6=true。
 - monitor 网络切换补回 5200、浏览器登录自动确保 5200、
   清空 advertise_routes/exit_node 真机清除、monitor 耗电。
 - expected_sha256 / dry_run 真机往返、reload controller

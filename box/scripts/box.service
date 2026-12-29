@@ -1127,6 +1127,19 @@ prepare_mihomo() {
     # core 模式：跳过 UID 处理
     if tun_should_manage_core_config; then
       sed_file_if_changed "${mihomo_config}" -e "/^tun:/,/^[^ ]/ { s/^[[:space:]]*stack:.*/  stack: ${mihomo_tun_stack}/; s/^[[:space:]]*auto-route:.*/  auto-route: ${mihomo_tun_auto_route}/; s/^[[:space:]]*strict-route:.*/  strict-route: ${mihomo_tun_strict_route}/; s/^[[:space:]]*auto-redirect:.*/  auto-redirect: ${mihomo_tun_auto_redirect}/; s/^[[:space:]]*auto-detect-interface:.*/  auto-detect-interface: ${mihomo_tun_auto_detect_interface}/; }"
+      # 上面的 sed 只改写已存在的行: 用户 tun 段缺 auto-route 等
+      # 键时不补, 核心按自身默认/残留值跑, 可能 auto-route 仍开
+      # 抢路由捕获 tailnet。缺键逐个补进 tun 段, 再回读校验。
+      for _tun_key in "auto-route:${mihomo_tun_auto_route}" "strict-route:${mihomo_tun_strict_route}" "auto-redirect:${mihomo_tun_auto_redirect}" "auto-detect-interface:${mihomo_tun_auto_detect_interface}"; do
+        if ! busybox awk -v k="${_tun_key%%:*}" '/^tun:/{f=1;next} f&&/^[^ ]/{f=0} f&&$0 ~ "^[[:space:]]*"k":"{found=1} END{exit !found}' "${mihomo_config}"; then
+          sed_file_if_changed "${mihomo_config}" "/^tun:/a \  ${_tun_key%%:*}: ${_tun_key#*:}"
+          log Info "TUN 手动路由: 已补缺失键 ${_tun_key%%:*}: ${_tun_key#*:}"
+        fi
+      done
+      _tun_auto_route_now=$(busybox awk '/^tun:/{f=1;next} f&&/^[^ ]/{f=0} f&&/^[[:space:]]*auto-route:/{print $2;exit}' "${mihomo_config}")
+      if [ "${_tun_auto_route_now}" != "${mihomo_tun_auto_route}" ]; then
+        log Warning "TUN 手动路由: auto-route 回读为 ${_tun_auto_route_now:-未找到}, 期望 ${mihomo_tun_auto_route}; 核心可能仍抢路由捕获 tailnet, 请检查 tun 段写法(行内 {} 写法 sed 改不到)。"
+      fi
     else
       sed_file_if_changed "${mihomo_config}" -e "/^tun:/,/^[^ ]/ { s/^[[:space:]]*auto-route:.*/  auto-route: true/; s/^[[:space:]]*auto-detect-interface:.*/  auto-detect-interface: true/; }"
       log Info "TUN 未启用手动路由(无大陆IP分流且未开 Tailscale)，保留 Mihomo 现有 TUN 路由与协议栈配置。"
@@ -1640,6 +1653,13 @@ case "$1" in
     stop_box >/dev/null 2>&1
     if start_box; then
         $scripts_dir/box.tool webroot >/dev/null 2>&1
+        # start 本身不装 iptables 规则(靠 start.sh/box.inotify/MCP
+        # start_box 补 enable): TUN 手动路由(Tailscale/CNIP)时
+        # bypass 链是共存前提, 缺链 tailnet 会进核心 TUN 断连,
+        # 故此模式下 start 后直接 enable 保证装链(幂等清理重装)。
+        if [ "${network_mode}" = "tun" ] && tun_requires_manual_routing; then
+          "${scripts_dir}/box.iptables" enable
+        fi
     fi
     ;;
   stop)

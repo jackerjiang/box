@@ -1158,17 +1158,28 @@ append_tun_core_bypass_rules() {
 }
 
 apply_tun_route_rules() {
+  local ip_cmd route_err attempt
   if [ "${iptables}" = "$IPV" ]; then
-    ensure_ip_rule ip "${tun_bypass_mark}" "main" "${tun_bypass_pref}"
-    ensure_ip_rule ip "${tun_route_mark}" "${tun_route_table}" "${tun_route_pref}"
-    ip route replace default dev "${tun_device}" table "${tun_route_table}" >/dev/null 2>&1 || return 1
+    ip_cmd="ip"
   else
-    ensure_ip_rule "ip -6" "${tun_bypass_mark}" "main" "${tun_bypass_pref}"
-    ensure_ip_rule "ip -6" "${tun_route_mark}" "${tun_route_table}" "${tun_route_pref}"
-    ip -6 route replace default dev "${tun_device}" table "${tun_route_table}" >/dev/null 2>&1 || return 1
+    ip_cmd="ip -6"
   fi
-
-  log Debug "TUN 导流(${family_label}): 规则写入完成。"
+  ensure_ip_rule "${ip_cmd}" "${tun_bypass_mark}" "main" "${tun_bypass_pref}"
+  ensure_ip_rule "${ip_cmd}" "${tun_route_mark}" "${tun_route_table}" "${tun_route_pref}"
+  # TUN 设备可能刚创建还没地址/未 up, route replace 会瞬时失败;
+  # 等设备并重试, 失败原因打进日志(此前 >/dev/null 吞掉, 真机
+  # 只看到链被整体拆除, 无法定位)。
+  attempt=0
+  while [ "${attempt}" -lt 5 ]; do
+    route_err="$(${ip_cmd} route replace default dev "${tun_device}" table "${tun_route_table}" 2>&1 >/dev/null)" && {
+      log Debug "TUN 导流(${family_label}): 规则写入完成。"
+      return 0
+    }
+    attempt=$((attempt + 1))
+    [ "${attempt}" -lt 5 ] && sleep 1
+  done
+  log Error "TUN 导流(${family_label}): ip route replace default dev ${tun_device} table ${tun_route_table} 失败: ${route_err:-未知错误}。bypass 链保留(tailnet 豁免仍生效), 打标流量暂走主路由表。"
+  return 1
 }
 
 cleanup_tun_route_rules() {
@@ -2370,18 +2381,21 @@ start_tun_bypass() {
   append_tun_proxy_mode_rules "${out_chain}"
   append_tun_bypass_destination_rules "${out_chain}"
 
+  # 失败不拆除已建链: 此前任一步失败就 stop_tun_bypass 整链删掉,
+  # 真机表现为 TUN+Tailscale 时 BOX_TUN_BYPASS_* 链不存在、tailnet
+  # 流量进核心 TUN 被捕获断连, 且日志无失败步骤。保留链+jump 时
+  # tailnet/MagicDNS 豁免仍生效; 导流路由失败只是打标流量降级走
+  # 主表, 不黑洞。失败步骤逐项打日志供定位。
   ensure_jump mangle PREROUTING "${pre_chain}" || {
-    stop_tun_bypass >/dev/null 2>&1
+    log Error "TUN bypass(${family_label}): PREROUTING -> ${pre_chain} jump 失败, 链保留待查。"
     return 1
   }
   ensure_jump mangle OUTPUT "${out_chain}" || {
-    stop_tun_bypass >/dev/null 2>&1
+    log Error "TUN bypass(${family_label}): OUTPUT -> ${out_chain} jump 失败, 链保留待查。"
     return 1
   }
-  apply_tun_route_rules || {
-    stop_tun_bypass >/dev/null 2>&1
-    return 1
-  }
+  apply_tun_route_rules || log Warning "TUN bypass(${family_label}): 导流路由未就绪, bypass 链与 jump 已保留。"
+  return 0
 }
 
 stop_tun_bypass() {
@@ -2589,10 +2603,12 @@ apply_tun_family() {
     log Info "TUN 模式下忽略性能模式"
   fi
 
+  log Info "$(tun_bypass_family_label) TUN 装链判定: bypass_cn_ip=${bypass_cn_ip} tailscale_enable=${tailscale_enable} auto_modify_config=${auto_modify_config:-true} tun_device=${tun_device}"
+  # forward 只做 FORWARD 放行+sysctl, 失败(如 sysctl 被拒)不能
+  # 一票否决 bypass 链: 此前 forward -I 返回非零就 return, 链
+  # 根本没建, TUN+Tailscale 共存直接失效。降级为警告继续装链。
   if ! forward -I; then
-    log Error "$(tun_bypass_family_label) TUN 规则创建失败。"
-    forward -D > /dev/null 2>&1
-    return 1
+    log Warning "$(tun_bypass_family_label) TUN forward/sysctl 部分失败, 继续安装 bypass 链(共存豁免优先)。"
   fi
 
   # TUN bypass 链的启动条件: 大陆 IP 分流开启, 或内置 Tailscale
@@ -2616,11 +2632,16 @@ apply_tun_family() {
   fi
 
   if start_tun_bypass; then
-    log Info "$(tun_bypass_family_label) TUN 规则创建完成。"
+    if chain_exists mangle "$(tun_bypass_pre_chain)" && chain_exists mangle "$(tun_bypass_out_chain)"; then
+      log Info "$(tun_bypass_family_label) TUN 规则创建完成(bypass 链已验证存在)。"
+    else
+      log Error "$(tun_bypass_family_label) TUN bypass 链装后验证不存在, 请查 iptables 权限/锁。"
+      return 1
+    fi
   else
-    log Error "$(tun_bypass_family_label) TUN 规则创建失败。"
-    stop_tun_bypass > /dev/null 2>&1
-    forward -D > /dev/null 2>&1
+    # 不拆除: 保留已建链供 get_health/人工定位, tailnet 豁免
+    # 能生效多少算多少, 好过整链删除后流量进核心 TUN。
+    log Error "$(tun_bypass_family_label) TUN 规则创建失败(已建 bypass 链保留, 见上行失败步骤)。"
     return 1
   fi
 }

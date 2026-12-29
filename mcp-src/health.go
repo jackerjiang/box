@@ -298,17 +298,18 @@ func (s *Server) checkIPRules(ctx context.Context, tsState string) (string, stri
 // names mirror box.iptables tun_bypass_pre_chain/out_chain.
 func (s *Server) checkTunBypass(ctx context.Context, st *Settings, tsEnabled bool) (string, string) {
 	type chainSpec struct {
-		bin   string
-		chain string
+		bin    string
+		chain  string
+		parent string
 	}
 	specs := []chainSpec{
-		{"iptables", "BOX_TUN_BYPASS_PRE"},
-		{"iptables", "BOX_TUN_BYPASS_OUT"},
+		{"iptables", "BOX_TUN_BYPASS_PRE", "PREROUTING"},
+		{"iptables", "BOX_TUN_BYPASS_OUT", "OUTPUT"},
 	}
 	if st.getBool("ipv6", false) {
 		specs = append(specs,
-			chainSpec{"ip6tables", "BOX_TUN_BYPASS6_PRE"},
-			chainSpec{"ip6tables", "BOX_TUN_BYPASS6_OUT"})
+			chainSpec{"ip6tables", "BOX_TUN_BYPASS6_PRE", "PREROUTING"},
+			chainSpec{"ip6tables", "BOX_TUN_BYPASS6_OUT", "OUTPUT"})
 	}
 	var problems, notes, present []string
 	for _, spec := range specs {
@@ -330,6 +331,27 @@ func (s *Server) checkTunBypass(ctx context.Context, st *Settings, tsEnabled boo
 			!strings.Contains(out, "fd7a:115c:a1e0::/48") {
 			notes = append(notes, fmt.Sprintf("链 %s 存在但未见 tailnet 网段 RETURN 豁免", spec.chain))
 		}
+		// Chain existing is not enough: without the parent jump the
+		// exemption never runs (mcp23 keeps chains on partial
+		// failure for diagnosis, so health must check the hook).
+		jumpOut, jumpErr := s.runFixed(ctx, 3*time.Second, spec.bin,
+			"-t", "mangle", "-S", spec.parent)
+		if jumpErr != nil {
+			notes = append(notes, fmt.Sprintf("%s jump 检查命令失败无法判断", spec.parent))
+		} else if !strings.Contains(jumpOut, "-j "+spec.chain) {
+			problems = append(problems, fmt.Sprintf("%s 未 jump 到 %s(链存在但未挂载)", spec.parent, spec.chain))
+		}
+	}
+	// Manual-routing table (pref 99 -> table 2025, mirrors
+	// box.iptables tun_route_pref/table): missing means marked
+	// traffic falls back to main (proxy capture degraded, tailnet
+	// exemption unaffected) -> warn, not fail.
+	if ruleOut, ruleErr := s.runFixed(ctx, 3*time.Second, "ip", "rule", "show", "pref", "99"); ruleErr == nil &&
+		!strings.Contains(ruleOut, "lookup 2025") {
+		notes = append(notes, "ip rule pref 99 lookup 2025 缺失, TUN 打标导流未就绪")
+	} else if routeOut, routeErr := s.runFixed(ctx, 3*time.Second, "ip", "route", "show", "table", "2025"); routeErr == nil &&
+		!strings.Contains(routeOut, "default") {
+		notes = append(notes, "路由表 2025 无 default(TUN 设备), TUN 打标导流未就绪")
 	}
 	if len(problems) > 0 {
 		return "fail", strings.Join(append(problems, notes...), "; ") +
