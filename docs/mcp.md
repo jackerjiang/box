@@ -238,8 +238,8 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   改动或编造占位符）直接拒绝写入，重新读一次再改。
 - 写入安全流水线：先写同目录临时文件并校验——mihomo
   `-t`、sing-box `check`、xray `run -test`、v2fly `test`
-  （hysteria 无只校验模式，跳过并在结果里注明；settings 做
-  key=value 语法检查）——校验不过不替换任何文件，错误信息里的
+  （hysteria 无只校验模式，跳过并在结果里注明；settings 是被 source 的 shell 脚本，做
+  sh -n 语法检查，兼容 if/mkdir/数组等 shell 段）——校验不过不替换任何文件，错误信息里的
   配置片段同样脱敏。校验通过后把旧文件备份到
   `/data/adb/box/run/config-backups/`（每 target 保留最近 10 份，
   0600），再原子替换并保留原权限/属主。

@@ -325,10 +325,11 @@ func TestSettingsTargetAndSizeCap(t *testing.T) {
 		!strings.Contains(string(onDisk), "ghp_secretvalue123456") {
 		t.Fatalf("settings on disk wrong:\n%s", onDisk)
 	}
-	// Garbage settings rejected.
+	// Broken shell syntax rejected (settings is a sourced shell
+	// script; non-assignment shell lines are fine, see mcp21 tests).
 	if _, err := srv.toolUpdateConfigFile(ctx, map[string]any{
-		"target": "settings", "content": "this is not an assignment\n"}); err == nil {
-		t.Fatal("garbage settings should be rejected")
+		"target": "settings", "content": "if then fi\n"}); err == nil {
+		t.Fatal("broken shell settings should be rejected")
 	}
 	// Size cap on write.
 	big := strings.Repeat("a", configMaxBytes+1)

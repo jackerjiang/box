@@ -1,5 +1,5 @@
-#### Changelog 1.2.8-mcp20 - 28-12-2026
-- WebUI 节点名优先显示 DNSName（后台改名生效）
+#### Changelog 1.2.8-mcp21 - 29-12-2026
+- 修复 settings 校验误拒真机 settings.ini：该文件是被 source 的 shell 脚本，含 busybox if 段/mkdir/数组，此前逐行 key=value 校验在第 8 行 if 处拒绝写入；改为 sh -n 语法检查（真机 /system/bin/sh mksh、临时文件不执行），非赋值 shell 行不拒绝，未闭合 if/引号/数组等坏语法仍拦截，校验错误输出脱敏
 
 #### Changelog 1.2.8-mcp20 - 29-12-2026
 - WebUI 节点页与状态页 Self 设备名优先显示 DNSName 第一段（去尾点），无 DNSName 回退 HostName：后台改名只改 DNSName、HostName 是设备上报主机名，此前改名后页面显示不变；节点排序同步按显示名

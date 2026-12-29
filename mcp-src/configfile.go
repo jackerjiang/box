@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -520,10 +521,7 @@ func (s *Server) toolRestoreConfigBackup(ctx context.Context, args map[string]an
 // skipped, and an error (with redacted validator output) on failure.
 func (s *Server) validateConfigContent(ctx context.Context, target, bin, tmpPath string, content []byte, secrets []string) (string, string, error) {
 	if target == "settings" {
-		if err := validateSettingsContent(content); err != nil {
-			return "", "", err
-		}
-		return "passed", "", nil
+		return s.validateSettingsContent(ctx, tmpPath, content, secrets)
 	}
 	if strings.HasSuffix(strings.ToLower(tmpPath), ".json") && !json.Valid(content) {
 		return "", "", fmt.Errorf("配置不是合法 JSON, 拒绝写入")
@@ -589,39 +587,46 @@ func (s *Server) coreBinPath(bin string) string {
 	return ""
 }
 
-// validateSettingsContent is a sanity parse only: no NUL bytes, and
-// every non-comment line outside a parenthesized array must be a
-// key=value assignment (settings.ini is sourced by shell scripts, so
-// stray lines are both a syntax and a safety problem).
-func validateSettingsContent(content []byte) error {
+// validateSettingsContent checks settings.ini as what it is: a shell
+// script sourced by the Box scripts. The shipped file mixes
+// key=value assignments with shell segments (busybox PATH probe,
+// mkdir, arrays), so a per-line key=value requirement rejects the
+// real file. Validation is `sh -n` syntax check on the temp file
+// (never executed), plus a NUL check. Non-assignment shell lines are
+// accepted; broken shell syntax (unbalanced quotes/if/array) is
+// rejected. /system/bin/sh (mksh, array-capable) is preferred on
+// device; off-device bash (also array-capable, unlike dash) then
+// plain "sh" are fallbacks for tests/CI.
+func (s *Server) validateSettingsContent(ctx context.Context, tmpPath string, content []byte, secrets []string) (string, string, error) {
 	if strings.ContainsRune(string(content), '\x00') {
-		return fmt.Errorf("settings 内容含 NUL 字节, 拒绝写入")
+		return "", "", fmt.Errorf("settings 内容含 NUL 字节, 拒绝写入")
 	}
-	depth := 0
-	for i, line := range strings.Split(string(content), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if depth > 0 {
-			depth += strings.Count(line, "(") - strings.Count(line, ")")
-			if depth < 0 {
-				depth = 0
+	shell := ""
+	if _, err := os.Stat("/system/bin/sh"); err == nil {
+		shell = "/system/bin/sh"
+	} else if p, err := exec.LookPath("bash"); err == nil {
+		shell = p
+	} else if p, err := exec.LookPath("sh"); err == nil {
+		shell = p
+	}
+	if shell == "" {
+		return "skipped", "未找到 sh, 跳过 settings 语法校验", nil
+	}
+	vctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	out, err := s.runner(vctx, shell, "-n", tmpPath)
+	cancel()
+	if err != nil {
+		scrubbed := out
+		for _, secret := range secrets {
+			if secret != "" {
+				scrubbed = strings.ReplaceAll(scrubbed, secret, "***")
 			}
-			continue
 		}
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		if !assignRe.MatchString(trimmed) {
-			return fmt.Errorf("settings 第 %d 行不是 key=value 赋值: %q, 拒绝写入", i+1, truncateOutput(trimmed, 120))
-		}
-		depth += strings.Count(line, "(") - strings.Count(line, ")")
-		if depth < 0 {
-			depth = 0
-		}
+		scrubbed = redactText(scrubbed, s.token, s.currentControllerSecret())
+		return "", "", fmt.Errorf("settings shell 语法校验未通过 (%s -n), 未写入:\n%s",
+			shell, truncateOutput(strings.TrimSpace(scrubbed), 4096))
 	}
-	if depth > 0 {
-		return fmt.Errorf("settings 数组括号未闭合, 拒绝写入")
-	}
-	return nil
+	return "passed", "", nil
 }
 
 // backupCurrentFile copies path into run/config-backups/<target>-<ts>

@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp20（versionCode 2026122908）。
+> 状态截至 1.2.8-mcp21（versionCode 2026122909）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -36,7 +36,7 @@
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp20.zip`（WebUI 四视图：状态/日志/节点/健康，iOS 分组列表风；设备名优先 DNSName）：
+- 当前包 `box-1.2.8-mcp21.zip`（settings 校验改 sh -n 兼容 shell 段；WebUI 四视图）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -241,7 +241,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
     其内容），不写文件、不备份、不 reload。
   - 流水线：同目录临时文件 → 内核校验（mihomo `-t`、sing-box
     `check`、xray `run -test`、v2fly `test`；hysteria 无只校验
-    模式跳过并注明；settings 做 key=value 语法检查；JSON 先验
+    模式跳过并注明；settings 是被 source 的 shell 脚本（含 busybox if 段/mkdir/数组），做 sh -n 语法检查（真机 /system/bin/sh mksh，非赋值 shell 行不拒绝，坏语法拦截；mcp21 前逐行 key=value 校验误拒真机文件）；JSON 先验
     合法性）→ 备份到 `run/config-backups/`（0600，每 target
     保留 10 份）→ 原子 rename 保 mode/owner。校验失败不替换，
     错误输出先擦除占位符原值再脱敏。
@@ -347,7 +347,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp20）
+## 10. 演进记录（mcp1–mcp21）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -370,12 +370,13 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp17 | 37 | WebUI Tailscale 设备名/IP 只取 Self 段（awk -F 首个匹配 + tailscale ip -4），修复贪婪 sed 显示成 peer | 以交付消息为准 |
 | mcp18 | 37 | WebUI 重做 iOS 分组列表风（双主题/分区卡片/蓝色开关/连接信息/复制客户端配置，配置写 inherit 显示跟随、拨动写明确值） | 以交付消息为准 |
 | mcp19 | 37 | WebUI 日志/节点/健康三页（segmented 四视图；日志 tail 200 行 shell 脱敏截断、节点 JS 解析 JSON Self 置顶、健康 shell 采集 JS 按 get_health 口径判定） | 以交付消息为准 |
-| mcp20 | 37 | WebUI 设备名优先 DNSName 第一段（后台改名只改 DNSName），无 DNSName 回退 HostName；节点页/状态页 Self/排序同步 | 以交付消息为准（当前） |
+| mcp20 | 37 | WebUI 设备名优先 DNSName 第一段（后台改名只改 DNSName），无 DNSName 回退 HostName；节点页/状态页 Self/排序同步 | 以交付消息为准 |
+| mcp21 | 37 | settings 校验改 sh -n 语法检查兼容 shell 段（if/mkdir/数组），修复逐行 key=value 误拒真机 settings.ini；坏 shell 语法仍拦截 | 以交付消息为准（当前） |
 
 ⚠️ 已取代哈希警告：mcp3 曾多次重打包
 （`4d61cb98`、`7c0e1f5d`、`b2bdfa8f`、`ffa0ebc8`、`1ebcf110`），
 其中 `ffa0ebc8` 曾刷入真机、`1ebcf110` 未刷入即被 mcp4 取代；
-mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp20
+mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp21
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态
