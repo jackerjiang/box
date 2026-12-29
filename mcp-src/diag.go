@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -657,7 +658,20 @@ func (s *Server) dnsQueryAnswers(ctx context.Context, name, qtype string) ([]str
 	return out, nil
 }
 
+// errMatchRulesFetch marks a /rules fetch failure inside
+// evalMatchRule so diagnose_domain can degrade to its other
+// sections instead of failing the whole diagnosis.
+var errMatchRulesFetch = errors.New("fetch rules")
+
 func (s *Server) toolMatchRule(ctx context.Context, args map[string]any) (any, error) {
+	return s.evalMatchRule(ctx, args)
+}
+
+// evalMatchRule is the shared local rule evaluation behind
+// match_rule and diagnose_domain (mcp27): same RULE-SET local
+// cache evaluation (incl. mrs), assume_defaults handling and
+// definite/assumptions semantics for both tools.
+func (s *Server) evalMatchRule(ctx context.Context, args map[string]any) (map[string]any, error) {
 	assumeDefaults := argBool(args, "assume_defaults", true)
 	in := matchInput{
 		domain:  strings.ToLower(strings.TrimSuffix(argString(args, "domain"), ".")),
@@ -710,7 +724,7 @@ func (s *Server) toolMatchRule(ctx context.Context, args map[string]any) (any, e
 	}
 	rules, err := s.fetchRules(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", errMatchRulesFetch, err)
 	}
 	out := map[string]any{
 		"input": map[string]any{

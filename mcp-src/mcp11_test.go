@@ -133,10 +133,10 @@ rules:
 	if !strings.Contains(text, `"type": "RuleSet"`) {
 		t.Errorf("get_rules should keep API type: %s", text)
 	}
-	// diagnose_domain possible matches with API forms.
+	// diagnose_domain reuses match_rule evaluation (mcp27).
 	text = toolText(toolCall(t, srv, "diagnose_domain", `{"domain":"www.example.com"}`))
-	if !strings.Contains(text, "DomainSuffix") {
-		t.Errorf("diagnose_domain should match DomainSuffix: %s", text)
+	if !strings.Contains(text, "DomainSuffix") || !strings.Contains(text, `"definite": true`) {
+		t.Errorf("diagnose_domain should match DomainSuffix definitely: %s", text)
 	}
 }
 

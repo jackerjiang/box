@@ -1,5 +1,5 @@
-#### Changelog 1.2.8-mcp26 - 29-12-2026
-- 备份迁移导出/导入
+#### Changelog 1.2.8-mcp27 - 29-12-2026
+- 修复 diagnose_domain 与 match_rule 不一致：此前 diagnose_domain 只字面匹配 DOMAIN/DOMAIN-SUFFIX/DOMAIN-KEYWORD/MATCH 并称 RULE-SET 内部无法复现，真机对走 mrs 规则集的域名只给 MATCH，而 match_rule 已能本地求值 mrs 给确定命中。现 diagnose_domain 复用 match_rule 同一本地求值（抽出 evalMatchRule 共用，含 RULE-SET 本地缓存/mrs、assume_defaults 补 port/network/经核心 DNS 解析 IP、definite/assumptions/skipped_unevaluable 语义），顶层 matched/matched_detail/definite/assumptions/policy_chain 与 match_rule 逐字段一致，完整结果另在 match_rule 字段；可选参数 ip/port/network/in_type/src_ip/src_port/process/assume_defaults 与 match_rule 同义；保留 active_connections 与 policy_groups_now，移除 possible_rule_matches；/rules 拉取失败时降级为 rules_error 不拖垮整份诊断。回归测试：mrs RULE-SET 命中场景 diagnose 与 match 逐字段一致（含 assume_defaults=false）
 
 #### Changelog 1.2.8-mcp26 - 29-12-2026
 - 备份迁移导出/导入：新增 box/scripts/box.backup export|import，export 把 settings.ini、当前核心配置、mcp.token、mcp.controller-secret、tailscale.authkey、tailscale-state/ 打包到 /sdcard/Download/box-backup-<时间>.tar.gz（含 MANIFEST 清单，输出 chmod 600 并明确警告含密钥勿外传、迁移后删副本）；import 默认取 Download 最新 box-backup*.tar.gz，解包前校验 tar 清单（拒绝绝对路径/.. 与清单外文件、缺 MANIFEST/settings 拒绝），校验 MANIFEST 文件齐全，导入前先把当前文件备份到 run/backup-before-import-<时间>.tar.gz，恢复后收紧密钥权限（600/700）并重启核心/MCP/Tailscale。WebUI 状态页新增「备份迁移」分区：导出/导入两行，confirm 警告含密钥，导入说明取最新备份、覆盖与重启

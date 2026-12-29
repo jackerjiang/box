@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -106,9 +107,17 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "diagnose_domain",
-			Description: "给定域名综合诊断: 相关活跃连接、规则中可能的命中项、各策略组当前落点。rule-set 内部匹配无法完全复现, 结果为尽力而为。仅 mihomo/sing-box。",
+			Description: "给定域名综合诊断: 相关活跃连接、命中规则(与 match_rule 同一本地求值, 含 RULE-SET 本地缓存/mrs 与 assume_defaults, 顶层 matched/definite/assumptions/policy_chain 与 match_rule 一致, 完整结果在 match_rule 字段)、各策略组当前落点。可选 port/network/in_type/src_ip/src_port/process/ip/assume_defaults 与 match_rule 同义。仅 mihomo/sing-box。",
 			InputSchema: schema(map[string]any{
-				"domain": strProp("要诊断的域名, 如 example.com"),
+				"domain":          strProp("要诊断的域名, 如 example.com"),
+				"ip":              strProp("可选目标 IP, 缺省 assume_defaults 时经核心 DNS 自动解析"),
+				"port":            intProp("可选目标端口, 缺省假设 443"),
+				"network":         strProp("可选 tcp|udp, 缺省假设 tcp"),
+				"in_type":         strProp("可选入站类型 TUN/REDIR/TPROXY/SOCKS/HTTP 等, 不假设"),
+				"src_ip":          strProp("可选源 IP"),
+				"src_port":        intProp("可选源端口"),
+				"process":         strProp("可选进程名/路径, 不假设"),
+				"assume_defaults": boolProp("默认 true: 自动补 port=443/network=tcp/域名解析 IP 并列入 assumptions; false 关闭"),
 			}, "domain"),
 			Run: s.toolDiagnoseDomain,
 		},
@@ -713,7 +722,7 @@ func (s *Server) toolGetRules(ctx context.Context, args map[string]any) (any, er
 }
 
 func (s *Server) toolDiagnoseDomain(ctx context.Context, args map[string]any) (any, error) {
-	domain := strings.ToLower(argString(args, "domain"))
+	domain := strings.ToLower(strings.TrimSuffix(argString(args, "domain"), "."))
 	if domain == "" {
 		return nil, fmt.Errorf("domain is required")
 	}
@@ -734,30 +743,31 @@ func (s *Server) toolDiagnoseDomain(ctx context.Context, args map[string]any) (a
 		out["connections_error"] = err.Error()
 	}
 
-	if rules, err := s.fetchRules(ctx); err == nil {
-		possible := []map[string]any{}
-		for i, r := range rules {
-			payload := strings.ToLower(r.Payload)
-			hit := false
-			switch normalizeRuleType(r.Type) {
-			case "DOMAIN":
-				hit = payload == domain
-			case "DOMAIN-SUFFIX":
-				hit = domain == payload || strings.HasSuffix(domain, "."+payload)
-			case "DOMAIN-KEYWORD":
-				hit = strings.Contains(domain, payload)
-			case "MATCH", "FINAL":
-				hit = true
-			}
-			if hit {
-				possible = append(possible, map[string]any{
-					"index": i, "type": r.Type, "payload": r.Payload, "proxy": r.Proxy,
-				})
+	// mcp27: reuse match_rule's local evaluation (RULE-SET local
+	// cache incl. mrs, assume_defaults) so both tools report the
+	// same matched rule/policy/definite/assumptions instead of
+	// diagnose_domain only literal-matching DOMAIN*/MATCH.
+	margs := make(map[string]any, len(args))
+	for k, v := range args {
+		margs[k] = v
+	}
+	margs["domain"] = domain
+	if mr, err := s.evalMatchRule(ctx, margs); err == nil {
+		out["match_rule"] = mr
+		for _, k := range []string{
+			"input", "assumptions", "total_rules", "matched",
+			"matched_detail", "definite", "definite_note",
+			"skipped_unevaluable_count", "skipped_unevaluable",
+			"policy_chain", "policy_chain_error",
+		} {
+			if v, ok := mr[k]; ok {
+				out[k] = v
 			}
 		}
-		out["possible_rule_matches"] = possible
-	} else {
+	} else if errors.Is(err, errMatchRulesFetch) {
 		out["rules_error"] = err.Error()
+	} else {
+		return nil, err
 	}
 
 	if proxies, err := s.fetchProxies(ctx); err == nil {
@@ -769,7 +779,7 @@ func (s *Server) toolDiagnoseDomain(ctx context.Context, args map[string]any) (a
 		}
 		out["policy_groups_now"] = now
 	}
-	out["note"] = "possible_rule_matches 仅按 DOMAIN/DOMAIN-SUFFIX/DOMAIN-KEYWORD/MATCH 做字面匹配; RULE-SET/GEOIP 等规则的内部匹配无法通过 controller API 复现, 实际命中以 active_connections 的 rule/chains 为准。"
+	out["note"] = "matched/definite/assumptions/policy_chain 与 match_rule 同一本地求值(含 RULE-SET 本地缓存/mrs, assume_defaults 默认补 port=443/network=tcp 并经核心 DNS 解析 IP, fake-ip 不采用); GEOIP/GEOSITE、sing-box binary 规则集等仍无法本地求值, 列在 skipped_unevaluable, 排在命中前时 definite=false。近似结果, 实际命中以 active_connections 的 rule/chains 为准。"
 	return out, nil
 }
 

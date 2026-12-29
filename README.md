@@ -2,12 +2,12 @@
 
 Box for Root 透明代理工具箱 + 内置 MCP Server + 系统级 Tailscale，让 AI 客户端经 tailnet 安全地诊断、运维和改配置你的 Android Root 代理。
 
-本仓库是 [boxproxy/box](https://github.com/boxproxy/box) 的 fork，在上游基础上新增 MCP 与 Tailscale 两部分，模块 ID 与上游相同（`box_for_root`），不能与上游版共存，安装即替换。更新源为本 fork 的 `update.json`，发布包见 [Releases](https://github.com/jackerjiang/box/releases)。
+本仓库是 [boxproxy/box](https://github.com/boxproxy/box) 的 fork（模块名 **Box MCP**，作者 Jacker），在上游基础上新增 MCP 与 Tailscale 两部分，模块 ID 与上游相同（`box_for_root`），不能与上游版共存，安装即替换。更新源为本 fork 的 `update.json`，发布包见 [Releases](https://github.com/jackerjiang/box/releases)。
 
 ## 特性
 
 - **透明代理工具箱**（上游）：统一管理 mihomo / sing-box / xray / v2fly / hysteria 核心，TProxy / Redirect / Tun / Mixed / Enhance 多网络模式，订阅、Geo 资源与 WebUI 维护脚本。
-- **MCP Server**：37 个白名单工具，核心停止或配置出错时仍可达；只读默认、写权限分级门控、整份配置脱敏读写（占位符恢复、校验、自动备份、失败回滚）、`match_rule` 本地规则求值（含 mrs 规则集、逻辑规则、自动补 IP/端口）。见 [docs/mcp.md](docs/mcp.md)。
+- **MCP Server**（Go arm64，独立于代理核心）：37 个白名单工具，核心停止或配置出错时仍可达；只读默认、写权限分级门控、整份配置脱敏读写（占位符恢复、校验、自动备份、失败回滚）、`match_rule` 本地规则求值（含 mrs 规则集、逻辑规则、自动补 IP/端口）。见 [docs/mcp.md](docs/mcp.md)。
 - **系统级 Tailscale**（root `tailscaled`）：整机加入 tailnet，不占 VPN 名额；与 TUN/TPROXY 共存处理（fwmark 豁免、MagicDNS、goto 路由影子、monitor 自愈、fake-ip 下经核心代理登录）。见 [docs/tailscale.md](docs/tailscale.md)。
 - **WebUI**：iOS 分组列表风状态页（深/浅双主题），状态 / 日志 / 节点 / 健康四视图，MCP、Tailscale、运维写、配置写开关，令牌脱敏显示与一键复制客户端配置。
 - **自更新**：模块管理器经 `update.json` 检测新版（versionCode 为整数，`YYYYMMDDNN` 方案）；Release 附 `SHA256SUMS` 校验。
@@ -36,7 +36,7 @@ MCP 与 Tailscale 均**默认关闭**，需在 WebUI 或 `/data/adb/box/settings
 | `list_policies` | 策略组、当前选中与成员延迟 |
 | `get_connections` | 活跃连接（域名、命中规则、策略链、流量） |
 | `get_rules` | 规则列表（关键词过滤、分页） |
-| `diagnose_domain` | 域名综合诊断（连接、可能命中规则、策略落点） |
+| `diagnose_domain` | 域名综合诊断（连接、命中规则与 match_rule 同一本地求值含 RULE-SET/mrs、策略落点） |
 | `get_traffic` | 总流量与上下行速率快照 |
 | `get_logs` | 白名单日志尾部（脱敏） |
 | `get_request_logs` | 核心请求/运行日志（解析、level 过滤、脱敏） |
@@ -97,6 +97,7 @@ MCP 与 Tailscale 均**默认关闭**，需在 WebUI 或 `/data/adb/box/settings
 
 - [docs/mcp.md](docs/mcp.md)：MCP 工具、权限与配置读写细节
 - [docs/tailscale.md](docs/tailscale.md)：Tailscale 开启、登录与共存说明
+- [docs/design.md](docs/design.md)：设计与现状记录（已验证/未验证）
 - [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)：发版流程
 
 ## 项目结构

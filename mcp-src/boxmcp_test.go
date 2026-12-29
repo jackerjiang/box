@@ -301,7 +301,7 @@ func TestToolsReadAndWriteGate(t *testing.T) {
 		{"list_policies", `{}`, "国外代理"},
 		{"get_connections", `{"domain":"example"}`, "www.example.com"},
 		{"get_rules", `{"keyword":"example"}`, "DOMAIN-SUFFIX"},
-		{"diagnose_domain", `{"domain":"www.example.com"}`, "possible_rule_matches"},
+		{"diagnose_domain", `{"domain":"www.example.com"}`, `"matched"`},
 		{"get_traffic", `{"sample_seconds":0}`, "download_total"},
 		{"get_logs", `{"file":"runs","lines":10}`, "line1"},
 		{"check_config", `{}`, "box.tool check"},
