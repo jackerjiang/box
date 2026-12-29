@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp24 - 29-12-2026
+- 允许经 MCP 恢复配置写权限
+
+#### Changelog 1.2.8-mcp24 - 29-12-2026
 - 允许经 MCP 恢复配置写权限：此前 mcp_allow_config_write=false 后 update_config_file 连改回 inherit 都被分级门控拦住，只能手动改 settings.ini 或 WebUI 开关。现 allow_write=true 且 config_write=false 时，update_config_file target=settings 仅当新内容与当前文件差异只涉及 mcp_allow_config_write 赋值行（增/删/改该行，占位符恢复后比对，严格赋值行匹配防 shell 命令藏行尾）时放行，结果带 permission_restore=true，热重读立即恢复；顺带改其他键、target=core、restore_config_backup 仍拒绝，dry_run 同规则
 - CI telegram-upload 开关变量名改为 TG_UPLOAD_ENABLED（debug/release 两 workflow 的 if 条件 vars.TG_UPLOAD_ENABLED == 'true'；未设置该仓库变量时 job skipped，不再因缺 TG secrets 标红）
 
