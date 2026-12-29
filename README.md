@@ -97,7 +97,6 @@ MCP 与 Tailscale 均**默认关闭**，需在 WebUI 或 `/data/adb/box/settings
 
 - [docs/mcp.md](docs/mcp.md)：MCP 工具、权限与配置读写细节
 - [docs/tailscale.md](docs/tailscale.md)：Tailscale 开启、登录与共存说明
-- [docs/design.md](docs/design.md)：设计与现状记录（已验证/未验证）
 - [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)：发版流程
 
 ## 项目结构
