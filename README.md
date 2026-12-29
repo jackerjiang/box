@@ -7,7 +7,7 @@ Box for Root 透明代理工具箱 + 内置 MCP Server + 系统级 Tailscale，�
 ## 特性
 
 - **透明代理工具箱**（上游）：统一管理 mihomo / sing-box / xray / v2fly / hysteria 核心，TProxy / Redirect / Tun / Mixed / Enhance 多网络模式，订阅、Geo 资源与 WebUI 维护脚本。
-- **MCP Server**（Go arm64，独立于代理核心）：37 个白名单工具，核心停止或配置出错时仍可达；只读默认、写权限分级门控、整份配置脱敏读写（占位符恢复、校验、自动备份、失败回滚）、`match_rule` 本地规则求值（含 mrs 规则集、逻辑规则、自动补 IP/端口）。见 [docs/mcp.md](docs/mcp.md)。
+- **MCP Server**：37 个白名单工具，核心停止或配置出错时仍可达；只读默认、写权限分级门控、整份配置脱敏读写（占位符恢复、校验、自动备份、失败回滚）、`match_rule` 本地规则求值（含 mrs 规则集、逻辑规则、自动补 IP/端口）。见 [docs/mcp.md](docs/mcp.md)。
 - **系统级 Tailscale**（root `tailscaled`）：整机加入 tailnet，不占 VPN 名额；与 TUN/TPROXY 共存处理（fwmark 豁免、MagicDNS、goto 路由影子、monitor 自愈、fake-ip 下经核心代理登录）。见 [docs/tailscale.md](docs/tailscale.md)。
 - **WebUI**：iOS 分组列表风状态页（深/浅双主题），状态 / 日志 / 节点 / 健康四视图，MCP、Tailscale、运维写、配置写开关，令牌脱敏显示与一键复制客户端配置。
 - **自更新**：模块管理器经 `update.json` 检测新版（versionCode 为整数，`YYYYMMDDNN` 方案）；Release 附 `SHA256SUMS` 校验。
