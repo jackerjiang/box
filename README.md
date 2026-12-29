@@ -2,7 +2,7 @@
 
 Box for Root 透明代理工具箱 + 内置 MCP Server + 系统级 Tailscale，让 AI 客户端经 tailnet 安全地诊断、运维和改配置你的 Android Root 代理。
 
-本仓库是 [boxproxy/box](https://github.com/boxproxy/box) 的 fork（模块名 **Box MCP**，作者 Jacker），在上游基础上新增 MCP 与 Tailscale 两部分，模块 ID 与上游相同（`box_for_root`），不能与上游版共存，安装即替换。更新源为本 fork 的 `update.json`，发布包见 [Releases](https://github.com/jackerjiang/box/releases)。
+本仓库是 [boxproxy/box](https://github.com/boxproxy/box) 的 fork，在上游基础上新增 MCP 与 Tailscale 两部分，模块 ID 与上游相同（`box_for_root`），不能与上游版共存，安装即替换。更新源为本 fork 的 `update.json`，发布包见 [Releases](https://github.com/jackerjiang/box/releases)。
 
 ## 特性
 
