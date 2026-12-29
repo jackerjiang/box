@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp21 - 29-12-2026
+- settings 校验兼容 shell 段（sh -n）
+
+#### Changelog 1.2.8-mcp21 - 29-12-2026
 - 修复 settings 校验误拒真机 settings.ini：该文件是被 source 的 shell 脚本，含 busybox if 段/mkdir/数组，此前逐行 key=value 校验在第 8 行 if 处拒绝写入；改为 sh -n 语法检查（真机 /system/bin/sh mksh、临时文件不执行），非赋值 shell 行不拒绝，未闭合 if/引号/数组等坏语法仍拦截，校验错误输出脱敏
 
 #### Changelog 1.2.8-mcp20 - 29-12-2026
