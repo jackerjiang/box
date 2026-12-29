@@ -1,4 +1,8 @@
 #### Changelog 1.2.8-mcp23 - 29-12-2026
+- TUN bypass 链失败不拆除
+- 装链日志可定位
+
+#### Changelog 1.2.8-mcp23 - 29-12-2026
 - 修复 TUN 共存失败（真机 network_mode=tun、tun enable=true、controller 正常，但 BOX_TUN_BYPASS_PRE/OUT 链不存在，约 1 分钟后 MCP 经 tailnet 连不上，切回 tproxy 恢复）：装链谓词（bypass_cn_ip 或 tailscale_enable）本身无误，问题在失败处理——apply_tun_family 先跑 forward()（FORWARD 放行+sysctl），其返回非零就直接 return、链根本没建；start_tun_bypass 任一步（jump/route replace）失败就 stop_tun_bypass 把已建链整链删除，且 route replace 错误被 >/dev/null 吞掉，日志无失败步骤。链缺失时核心 TUN auto-route 捕获默认路由含 tailnet 回包，DERP/直连超时后 MCP 失联。修复：forward 失败降级警告继续装链；jump/route 失败保留链与 jump（tailnet 豁免仍生效，导流失败仅打标流量降级走主表）；route replace 等 TUN 设备重试 5 次并把错误打进日志；装链判定输入（bypass_cn_ip/tailscale_enable/auto_modify_config/tun_device）与装后链存在验证打日志；prepare_mihomo 补 tun 段缺失的 auto-route/strict-route/auto-redirect/auto-detect-interface 键（此前 sed 只改已有行）并回读校验 auto-route；box.service start 在 TUN 手动路由模式下补 box.iptables enable 保证装链；get_health tun_bypass 增加 PREROUTING/OUTPUT jump 检查（链在但未挂载判 fail）与 pref 99/表 2025 导流检查（缺失 warn）
 
 #### Changelog 1.2.8-mcp22 - 29-12-2026
