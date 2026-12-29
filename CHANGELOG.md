@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp27 - 29-12-2026
+- diagnose_domain 复用 match_rule 求值
+
+#### Changelog 1.2.8-mcp27 - 29-12-2026
 - 修复 diagnose_domain 与 match_rule 不一致：此前 diagnose_domain 只字面匹配 DOMAIN/DOMAIN-SUFFIX/DOMAIN-KEYWORD/MATCH 并称 RULE-SET 内部无法复现，真机对走 mrs 规则集的域名只给 MATCH，而 match_rule 已能本地求值 mrs 给确定命中。现 diagnose_domain 复用 match_rule 同一本地求值（抽出 evalMatchRule 共用，含 RULE-SET 本地缓存/mrs、assume_defaults 补 port/network/经核心 DNS 解析 IP、definite/assumptions/skipped_unevaluable 语义），顶层 matched/matched_detail/definite/assumptions/policy_chain 与 match_rule 逐字段一致，完整结果另在 match_rule 字段；可选参数 ip/port/network/in_type/src_ip/src_port/process/assume_defaults 与 match_rule 同义；保留 active_connections 与 policy_groups_now，移除 possible_rule_matches；/rules 拉取失败时降级为 rules_error 不拖垮整份诊断。回归测试：mrs RULE-SET 命中场景 diagnose 与 match 逐字段一致（含 assume_defaults=false）
 
 #### Changelog 1.2.8-mcp26 - 29-12-2026
