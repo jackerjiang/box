@@ -62,12 +62,17 @@ Box for Root 内置了一个 MCP（Model Context Protocol）Server，让 AI 客�
 su -c /data/adb/modules/box_for_root/mcp/box.mcp status   # 状态
 su -c /data/adb/modules/box_for_root/mcp/box.mcp start    # 启动
 su -c /data/adb/modules/box_for_root/mcp/box.mcp stop     # 停止
-su -c /data/adb/modules/box_for_root/mcp/box.mcp restart  # 改 mcp_* 设置后重启生效
+su -c /data/adb/modules/box_for_root/mcp/box.mcp restart  # 改 mcp_enable/mcp_listen/token 后重启生效
 su -c /data/adb/modules/box_for_root/mcp/box.mcp token    # 查看/生成 token
 ```
 
-改 `mcp_*` 设置后必须 `/data/adb/modules/box_for_root/mcp/box.mcp restart`（或重启设备）才生效，
-MCP 不热加载配置。
+`mcp_allow_write`、`mcp_allow_config_write`、`mcp_allow_cidrs` 热重读：
+MCP 每次请求前重读 settings.ini，改后下次请求即生效，无需重启
+（mcp22 起；此前只在启动时读，手动改权限不重启不生效）。值写错
+（非法布尔/CIDR）或文件不可读时保留旧值，并在 `/healthz` /
+`get_overview` / `get_health` 的 `settings_reload_warning` 中警告。
+`mcp_enable`、`mcp_listen`、`mcp_lockdown_controller` 与 token
+仍需 `/data/adb/modules/box_for_root/mcp/box.mcp restart`（或重启设备）才生效。
 
 ## 本机验证
 
@@ -259,7 +264,8 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   强制回滚（只以进程存活判定，结果里注明
   `controller_health_before/after/required`）；xray/v2fly/hysteria
   无 controller，只查进程。`target=settings` 时同样重启核心使
-  设置生效，但 `mcp_*` 项需另行重启 MCP 才生效。
+  设置生效；`mcp_allow_write`/`mcp_allow_config_write`/`mcp_allow_cidrs`
+  热重读即时生效，`mcp_enable`/`mcp_listen`/token 需另行重启 MCP。
 - `list_config_backups(target?)` / `restore_config_backup(name, reload?)`：
   查看与恢复备份。恢复前同样校验并备份当前文件，写错了还能再退回来。
 
@@ -286,7 +292,7 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   `/healthz` 的 `config_write_warning` 中警告；三处也都暴露解析后
   的 `allow_write` / `allow_config_write`。`tools/list` 中被分级
   关闭的工具描述会标注 currently disabled。
-- 改后需重启 MCP 生效。
+- 改后热重读即时生效（下次请求），无需重启 MCP（mcp22 起）。
 
 警告：配置写权限开启时，拿到 MCP token 的客户端可以改写你的全部
 代理配置（包括订阅与节点）。token 只存客户端安全存储、来源网段

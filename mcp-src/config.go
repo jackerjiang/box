@@ -156,6 +156,10 @@ type MCPConfig struct {
 	// normalize to "inherit" and set ConfigWriteWarning.
 	ConfigWriteSetting string
 	ConfigWriteWarning string
+	// ReloadWarning is set when a hot reload of settings.ini
+	// (mcp22) could not apply some value and kept the previous
+	// one; empty when the last reload applied cleanly.
+	ReloadWarning      string
 	LockdownController bool
 }
 
@@ -186,6 +190,91 @@ func resolveConfigWrite(s *Settings, allowWrite bool) (resolved bool, setting, w
 
 const defaultAllowCIDRs = "100.64.0.0/10 fd7a:115c:a1e0::/48 127.0.0.0/8 ::1/128"
 
+func parseAllowCIDRs(cidrStr string) ([]*net.IPNet, error) {
+	var out []*net.IPNet
+	for _, part := range strings.Fields(cidrStr) {
+		_, network, err := net.ParseCIDR(part)
+		if err != nil {
+			return nil, fmt.Errorf("invalid mcp_allow_cidrs entry %q: %w", part, err)
+		}
+		out = append(out, network)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("mcp_allow_cidrs is empty; refusing (fail closed)")
+	}
+	return out, nil
+}
+
+func cidrsEqual(a, b []*net.IPNet) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].String() != b[i].String() {
+			return false
+		}
+	}
+	return true
+}
+
+// applyHotSettings re-applies the settings that are safe to change
+// while box-mcp keeps running (mcp22): mcp_allow_write,
+// mcp_allow_config_write and mcp_allow_cidrs. It is called before
+// every request so hand-editing settings.ini (or update_config_file
+// target=settings) takes effect without restarting MCP -- before
+// this, permissions were read once at startup and a manual
+// mcp_allow_config_write=false silently did nothing until restart.
+// A value that fails to parse keeps the previous effective value
+// and is reported in ReloadWarning instead of silently flipping
+// permissions. mcp_enable / mcp_listen / mcp_lockdown_controller
+// and the bearer token are NOT hot-reloaded: they need an MCP
+// restart (box.mcp restart), as documented in docs/mcp.md.
+// Returns whether any effective value changed.
+func (cfg *MCPConfig) applyHotSettings(s *Settings) bool {
+	var warnings []string
+	changed := false
+
+	allowWrite := cfg.AllowWrite
+	if raw, ok := s.Raw["mcp_allow_write"]; ok && strings.TrimSpace(raw) != "" {
+		if b, err := strconv.ParseBool(strings.TrimSpace(raw)); err != nil {
+			warnings = append(warnings, fmt.Sprintf(
+				"mcp_allow_write=%q 不是 true/false, 保留旧值 %v", raw, cfg.AllowWrite))
+		} else {
+			allowWrite = b
+		}
+	} else if !ok {
+		allowWrite = false // absent = default, same as startup
+	} else {
+		allowWrite = false // empty = false, same as startup getBool
+	}
+	resolved, setting, warning := resolveConfigWrite(s, allowWrite)
+	if warning != "" {
+		warnings = append(warnings, warning)
+	}
+	if allowWrite != cfg.AllowWrite || resolved != cfg.AllowConfigWrite ||
+		setting != cfg.ConfigWriteSetting || warning != cfg.ConfigWriteWarning {
+		changed = true
+	}
+	cfg.AllowWrite = allowWrite
+	cfg.AllowConfigWrite = resolved
+	cfg.ConfigWriteSetting = setting
+	cfg.ConfigWriteWarning = warning
+
+	if cidrs, err := parseAllowCIDRs(s.get("mcp_allow_cidrs", defaultAllowCIDRs)); err != nil {
+		warnings = append(warnings, err.Error()+", 保留旧 mcp_allow_cidrs")
+	} else if !cidrsEqual(cidrs, cfg.AllowCIDRs) {
+		cfg.AllowCIDRs = cidrs
+		changed = true
+	}
+
+	reloadWarning := strings.Join(warnings, "; ")
+	if reloadWarning != cfg.ReloadWarning {
+		cfg.ReloadWarning = reloadWarning
+		changed = true
+	}
+	return changed
+}
+
 func mcpConfigFromSettings(s *Settings) (*MCPConfig, error) {
 	cfg := &MCPConfig{
 		Enable:             s.getBool("mcp_enable", false),
@@ -195,17 +284,11 @@ func mcpConfigFromSettings(s *Settings) (*MCPConfig, error) {
 	}
 	cfg.AllowConfigWrite, cfg.ConfigWriteSetting, cfg.ConfigWriteWarning =
 		resolveConfigWrite(s, cfg.AllowWrite)
-	cidrStr := s.get("mcp_allow_cidrs", defaultAllowCIDRs)
-	for _, part := range strings.Fields(cidrStr) {
-		_, network, err := net.ParseCIDR(part)
-		if err != nil {
-			return nil, fmt.Errorf("invalid mcp_allow_cidrs entry %q: %w", part, err)
-		}
-		cfg.AllowCIDRs = append(cfg.AllowCIDRs, network)
+	cidrs, err := parseAllowCIDRs(s.get("mcp_allow_cidrs", defaultAllowCIDRs))
+	if err != nil {
+		return nil, err
 	}
-	if len(cfg.AllowCIDRs) == 0 {
-		return nil, fmt.Errorf("mcp_allow_cidrs is empty; refusing to start (fail closed)")
-	}
+	cfg.AllowCIDRs = cidrs
 	if _, _, err := net.SplitHostPort(cfg.Listen); err != nil {
 		return nil, fmt.Errorf("invalid mcp_listen %q: %w", cfg.Listen, err)
 	}

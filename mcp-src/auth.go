@@ -16,6 +16,9 @@ import (
 // a success clears the counter. See authlimit.go.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Hot-reload mcp_allow_cidrs / write permissions from
+		// settings.ini before every request (mcp22).
+		s.refreshSettings()
 		ip := remoteIP(r.RemoteAddr)
 		if retryAfter, blocked := s.authLimiter.blocked(ip); blocked {
 			writeRateLimited(w, retryAfter)
@@ -73,7 +76,7 @@ func (s *Server) sourceAllowed(remoteAddr string) bool {
 	if ip == nil {
 		return false
 	}
-	for _, network := range s.cfg.AllowCIDRs {
+	for _, network := range s.cfgSnapshot().AllowCIDRs {
 		if network.Contains(ip) {
 			return true
 		}

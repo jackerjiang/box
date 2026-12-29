@@ -80,12 +80,16 @@ func (s *Server) toolGetHealth(ctx context.Context, _ map[string]any) (any, erro
 	})
 
 	add("write_permissions", func() (string, string) {
+		cfg := s.cfgSnapshot()
 		detail := fmt.Sprintf("mcp_allow_write=%v, mcp_allow_config_write=%s (解析后配置写=%v)",
-			s.cfg.AllowWrite, s.cfg.ConfigWriteSetting, s.cfg.AllowConfigWrite)
-		if s.cfg.ConfigWriteWarning != "" {
-			return "warn", detail + "; " + s.cfg.ConfigWriteWarning
+			cfg.AllowWrite, cfg.ConfigWriteSetting, cfg.AllowConfigWrite)
+		if cfg.ReloadWarning != "" {
+			return "warn", detail + "; " + cfg.ReloadWarning
 		}
-		if s.cfg.AllowWrite && s.cfg.ConfigWriteSetting == "inherit" {
+		if cfg.ConfigWriteWarning != "" {
+			return "warn", detail + "; " + cfg.ConfigWriteWarning
+		}
+		if cfg.AllowWrite && cfg.ConfigWriteSetting == "inherit" {
 			detail += "; inherit 表示配置写随总开关开启 (与 mcp6 一致), 想只保留运维写改 mcp_allow_config_write=false"
 		}
 		return "pass", detail
@@ -187,6 +191,7 @@ func (s *Server) toolGetHealth(ctx context.Context, _ map[string]any) (any, erro
 			overall = "warn"
 		}
 	}
+	healthCfg := s.cfgSnapshot()
 	out := map[string]any{
 		"overall":              overall,
 		"checks":               checks,
@@ -194,12 +199,15 @@ func (s *Server) toolGetHealth(ctx context.Context, _ map[string]any) (any, erro
 		"mcp_version":          mcpVersion,
 		"bin_name":             bin,
 		"network_mode":         st.get("network_mode", ""),
-		"allow_write":          s.cfg.AllowWrite,
-		"allow_config_write":   s.cfg.AllowConfigWrite,
-		"config_write_setting": s.cfg.ConfigWriteSetting,
+		"allow_write":          healthCfg.AllowWrite,
+		"allow_config_write":   healthCfg.AllowConfigWrite,
+		"config_write_setting": healthCfg.ConfigWriteSetting,
 	}
-	if s.cfg.ConfigWriteWarning != "" {
-		out["config_write_warning"] = s.cfg.ConfigWriteWarning
+	if healthCfg.ConfigWriteWarning != "" {
+		out["config_write_warning"] = healthCfg.ConfigWriteWarning
+	}
+	if healthCfg.ReloadWarning != "" {
+		out["settings_reload_warning"] = healthCfg.ReloadWarning
 	}
 	return out, nil
 }

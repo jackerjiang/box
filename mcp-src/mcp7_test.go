@@ -76,8 +76,7 @@ func callToolRaw(t *testing.T, srv *Server, name, args string) map[string]any {
 
 func TestConfigWriteFalseKeepsOperationalWrites(t *testing.T) {
 	srv, _ := setupTestServer(t, true)
-	srv.cfg.AllowConfigWrite = false
-	srv.cfg.ConfigWriteSetting = "false"
+	appendSettings(t, srv, "mcp_allow_config_write=\"false\"\n")
 
 	// Operational write still works.
 	if r := callToolRaw(t, srv, "set_mode", `{"mode":"global"}`); r["isError"] == true {
@@ -112,8 +111,7 @@ func TestConfigWriteFalseKeepsOperationalWrites(t *testing.T) {
 
 func TestConfigFalseRawReadDeniedRedactedOK(t *testing.T) {
 	srv := setupConfigServer(t, true)
-	srv.cfg.AllowConfigWrite = false
-	srv.cfg.ConfigWriteSetting = "false"
+	appendSettings(t, srv, "mcp_allow_config_write=\"false\"\n")
 	if _, err := srv.toolGetConfigFile(context.Background(),
 		map[string]any{"target": "core", "redact": false}); err == nil ||
 		!strings.Contains(err.Error(), "mcp_allow_config_write") {
@@ -131,16 +129,14 @@ func TestConfigFalseRawReadDeniedRedactedOK(t *testing.T) {
 
 func TestOverviewAndHealthzExposeConfigWrite(t *testing.T) {
 	srv, _ := setupTestServer(t, true)
-	srv.cfg.AllowConfigWrite = true
-	srv.cfg.ConfigWriteSetting = "inherit"
-	srv.cfg.ConfigWriteWarning = "test warning"
+	appendSettings(t, srv, "mcp_allow_config_write=\"bogus\"\n")
 	ov, err := srv.toolGetOverview(context.Background(), map[string]any{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := ov.(map[string]any)
 	if m["mcp_allow_write"] != true || m["mcp_allow_config_write"] != true ||
-		m["config_write_setting"] != "inherit" || m["config_write_warning"] != "test warning" {
+		m["config_write_setting"] != "inherit" || m["config_write_warning"] == "" {
 		t.Fatalf("overview fields wrong: %v", m)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
@@ -153,7 +149,7 @@ func TestOverviewAndHealthzExposeConfigWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	if hz["allow_write"] != true || hz["allow_config_write"] != true ||
-		hz["config_write_setting"] != "inherit" || hz["config_write_warning"] != "test warning" {
+		hz["config_write_setting"] != "inherit" || hz["config_write_warning"] == "" {
 		t.Fatalf("healthz fields wrong: %v", hz)
 	}
 }

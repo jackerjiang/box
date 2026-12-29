@@ -45,16 +45,17 @@ func boolProp(desc string) map[string]any {
 }
 
 func (s *Server) tools() []toolDef {
+	cfg := s.cfgSnapshot()
 	writeNote := ""
-	if !s.cfg.AllowWrite {
+	if !cfg.AllowWrite {
 		writeNote = " [requires mcp_allow_write=true, currently disabled]"
 	}
 	configWriteNote := writeNote
 	rawReadNote := ""
-	if s.cfg.AllowWrite && !s.cfg.AllowConfigWrite {
+	if cfg.AllowWrite && !cfg.AllowConfigWrite {
 		configWriteNote = " [requires mcp_allow_config_write=inherit or true, currently disabled]"
 	}
-	if !s.cfg.AllowConfigWrite {
+	if !cfg.AllowConfigWrite {
 		rawReadNote = " [redact=false requires config-write permission (mcp_allow_write=true and mcp_allow_config_write not false), currently disabled]"
 	}
 	return []toolDef{
@@ -425,13 +426,14 @@ func (s *Server) toolGetOverview(ctx context.Context, _ map[string]any) (any, er
 	if err != nil {
 		return nil, fmt.Errorf("read settings.ini: %w", err)
 	}
+	cfg := s.cfgSnapshot()
 	out := map[string]any{
 		"mcp_version":            mcpVersion,
 		"mcp_build":              buildCommit,
-		"mcp_allow_write":        s.cfg.AllowWrite,
-		"mcp_allow_config_write": s.cfg.AllowConfigWrite,
-		"config_write_setting":   s.cfg.ConfigWriteSetting,
-		"mcp_listen":             s.cfg.Listen,
+		"mcp_allow_write":        cfg.AllowWrite,
+		"mcp_allow_config_write": cfg.AllowConfigWrite,
+		"config_write_setting":   cfg.ConfigWriteSetting,
+		"mcp_listen":             cfg.Listen,
 		"bin_name":               st.get("bin_name", "mihomo"),
 		"network_mode":           st.get("network_mode", ""),
 		"proxy_mode":             st.get("proxy_mode", ""),
@@ -439,8 +441,11 @@ func (s *Server) toolGetOverview(ctx context.Context, _ map[string]any) (any, er
 		"core_running":           false,
 		"controller_ok":          false,
 	}
-	if s.cfg.ConfigWriteWarning != "" {
-		out["config_write_warning"] = s.cfg.ConfigWriteWarning
+	if cfg.ConfigWriteWarning != "" {
+		out["config_write_warning"] = cfg.ConfigWriteWarning
+	}
+	if cfg.ReloadWarning != "" {
+		out["settings_reload_warning"] = cfg.ReloadWarning
 	}
 	if data, err := os.ReadFile(s.paths.modulePropPath()); err == nil {
 		for _, line := range strings.Split(string(data), "\n") {

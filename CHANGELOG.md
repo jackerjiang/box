@@ -1,5 +1,5 @@
-#### Changelog 1.2.8-mcp21 - 29-12-2026
-- settings 校验兼容 shell 段（sh -n）
+#### Changelog 1.2.8-mcp22 - 29-12-2026
+- settings 热重读：此前 MCP 只在启动时读 settings.ini，真机手动改 mcp_allow_config_write=false 后 get_health 仍显示 inherit、配置写仍允许，必须重启 MCP 才生效；改为每次请求/工具调用前重读，mcp_allow_write、mcp_allow_config_write、mcp_allow_cidrs 改后下次请求即生效，tools/list disabled 标注与 get_health/get_overview/healthz 反映最新值；值解析失败（非法布尔/CIDR、文件不可读）保留旧值并在 settings_reload_warning 与 get_health write_permissions 中警告，不静默翻转权限；mcp_enable/mcp_listen/mcp_lockdown_controller 与 token 仍需重启 MCP
 
 #### Changelog 1.2.8-mcp21 - 29-12-2026
 - 修复 settings 校验误拒真机 settings.ini：该文件是被 source 的 shell 脚本，含 busybox if 段/mkdir/数组，此前逐行 key=value 校验在第 8 行 if 处拒绝写入；改为 sh -n 语法检查（真机 /system/bin/sh mksh、临时文件不执行），非赋值 shell 行不拒绝，未闭合 if/引号/数组等坏语法仍拦截，校验错误输出脱敏

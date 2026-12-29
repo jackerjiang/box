@@ -316,10 +316,10 @@ func restorePlaceholders(content string, mapping map[string]string) (string, int
 func (s *Server) toolGetConfigFile(_ context.Context, args map[string]any) (any, error) {
 	target := normalizeTarget(argString(args, "target"))
 	redact := argBool(args, "redact", true)
-	if !redact && !s.cfg.AllowConfigWrite {
+	if !redact && !s.cfgSnapshot().AllowConfigWrite {
 		// Raw content carries secrets/subscription links, so it is
 		// a config-level permission, not a plain read.
-		return nil, fmt.Errorf("redact=false 原文读已禁用: 需要配置写权限 (mcp_allow_write=\"true\" 且 mcp_allow_config_write 不是 \"false\"); 脱敏读 (redact=true) 不受影响。改 settings.ini 后重启 MCP (/data/adb/modules/box_for_root/mcp/box.mcp restart) 生效")
+		return nil, fmt.Errorf("redact=false 原文读已禁用: 需要配置写权限 (mcp_allow_write=\"true\" 且 mcp_allow_config_write 不是 \"false\"); 脱敏读 (redact=true) 不受影响。改 settings.ini 后下次请求即生效 (热重读, 无需重启 MCP)")
 	}
 	path, bin, err := s.resolveConfigTarget(target)
 	if err != nil {
@@ -839,7 +839,7 @@ func (s *Server) writeConfigFileOpts(ctx context.Context, target, path, bin stri
 			reloadInfo["health_detail"] = health.detail
 		}
 		if target == "settings" {
-			reloadInfo["note"] = "settings 已随核心重启生效; mcp_* 项需另行重启 MCP (/data/adb/modules/box_for_root/mcp/box.mcp restart) 才生效"
+			reloadInfo["note"] = "settings 已随核心重启生效; mcp_allow_write/mcp_allow_config_write/mcp_allow_cidrs 热重读即时生效, mcp_enable/mcp_listen/token 需另行重启 MCP (/data/adb/modules/box_for_root/mcp/box.mcp restart)"
 		}
 		if !coreUp {
 			reason := health.reason

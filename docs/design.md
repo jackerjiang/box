@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp21（versionCode 2026122909）。
+> 状态截至 1.2.8-mcp22（versionCode 2026122910）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -36,7 +36,7 @@
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp21.zip`（settings 校验改 sh -n 兼容 shell 段；WebUI 四视图）：
+- 当前包 `box-1.2.8-mcp22.zip`（settings 权限热重读；WebUI 四视图）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -135,7 +135,11 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 `tailscale_allow_incoming=true`、`tailscale_advertise_routes=""`、
 `tailscale_exit_node=""`、`tailscale_control_url=""`、
 `tailscale_port="41641"`、`tailscale_proxy="auto"`。
-改 `mcp_*` 需重启 MCP，改 `tailscale_*` 需重启 Tailscale，均不热加载。
+`mcp_allow_write`/`mcp_allow_config_write`/`mcp_allow_cidrs` 热重读
+（mcp22 起，每次请求前重读 settings.ini，改后下次请求生效；解析
+失败保留旧值并以 settings_reload_warning 警告）；`mcp_enable`/
+`mcp_listen`/`mcp_lockdown_controller`/token 需重启 MCP，改
+`tailscale_*` 需重启 Tailscale。
 
 ## 5. 工具清单（37 个：只读 21 + 写 16）
 
@@ -347,7 +351,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp21）
+## 10. 演进记录（mcp1–mcp22）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -371,12 +375,13 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp18 | 37 | WebUI 重做 iOS 分组列表风（双主题/分区卡片/蓝色开关/连接信息/复制客户端配置，配置写 inherit 显示跟随、拨动写明确值） | 以交付消息为准 |
 | mcp19 | 37 | WebUI 日志/节点/健康三页（segmented 四视图；日志 tail 200 行 shell 脱敏截断、节点 JS 解析 JSON Self 置顶、健康 shell 采集 JS 按 get_health 口径判定） | 以交付消息为准 |
 | mcp20 | 37 | WebUI 设备名优先 DNSName 第一段（后台改名只改 DNSName），无 DNSName 回退 HostName；节点页/状态页 Self/排序同步 | 以交付消息为准 |
-| mcp21 | 37 | settings 校验改 sh -n 语法检查兼容 shell 段（if/mkdir/数组），修复逐行 key=value 误拒真机 settings.ini；坏 shell 语法仍拦截 | 以交付消息为准（当前） |
+| mcp21 | 37 | settings 校验改 sh -n 语法检查兼容 shell 段（if/mkdir/数组），修复逐行 key=value 误拒真机 settings.ini；坏 shell 语法仍拦截 | 以交付消息为准 |
+| mcp22 | 37 | settings 热重读：mcp_allow_write/mcp_allow_config_write/mcp_allow_cidrs 每次请求前重读、改后即生效（修复手动改 config_write=false 不重启不生效）；解析失败保留旧值 + settings_reload_warning；enable/listen/token 仍需重启 | 以交付消息为准（当前） |
 
 ⚠️ 已取代哈希警告：mcp3 曾多次重打包
 （`4d61cb98`、`7c0e1f5d`、`b2bdfa8f`、`ffa0ebc8`、`1ebcf110`），
 其中 `ffa0ebc8` 曾刷入真机、`1ebcf110` 未刷入即被 mcp4 取代；
-mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp21
+mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp22
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态

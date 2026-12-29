@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -35,9 +36,12 @@ type Server struct {
 	// controllerHealthCheck probes controller /version; a field so
 	// tests can substitute it. Returns (healthy, detail).
 	controllerHealthCheck func(ctx context.Context) (bool, string)
-	writeMu               sync.Mutex
-	auditMu               sync.Mutex
-	authLimiter           *authLimiter
+	// cfgMu guards cfg fields that hot-reload from settings.ini
+	// before every request (mcp22); readers take cfgSnapshot().
+	cfgMu       sync.Mutex
+	writeMu     sync.Mutex
+	auditMu     sync.Mutex
+	authLimiter *authLimiter
 	// ruleSetCache holds parsed rule-provider entries keyed by file
 	// path, validated by mtime+size (see ruleset.go).
 	ruleSetMu    sync.Mutex
@@ -73,6 +77,41 @@ func (s *Server) currentControllerSecret() string {
 	return deriveController(s.paths).secret
 }
 
+// refreshSettings re-reads settings.ini and hot-applies
+// mcp_allow_write / mcp_allow_config_write / mcp_allow_cidrs
+// (see applyHotSettings). Called before every HTTP request and
+// tool call, so editing settings.ini takes effect on the next
+// request without restarting MCP. If the file cannot be read,
+// the previous values stay in force and ReloadWarning says so.
+// mcp_enable / mcp_listen / token still need a restart.
+func (s *Server) refreshSettings() {
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	settings, err := parseSettingsFile(s.paths.settingsPath())
+	if err != nil {
+		warning := fmt.Sprintf("settings.ini 重读失败, 保留旧权限值: %v", err)
+		if warning != s.cfg.ReloadWarning {
+			s.cfg.ReloadWarning = warning
+			log.Printf("box-mcp: %s", warning)
+		}
+		return
+	}
+	if s.cfg.applyHotSettings(settings) {
+		log.Printf("box-mcp: settings 热重读 allow_write=%v allow_config_write=%v (mcp_allow_config_write=%s) reload_warning=%q",
+			s.cfg.AllowWrite, s.cfg.AllowConfigWrite,
+			s.cfg.ConfigWriteSetting, s.cfg.ReloadWarning)
+	}
+}
+
+// cfgSnapshot returns a copy of the effective config after a hot
+// reload, safe to read without holding cfgMu.
+func (s *Server) cfgSnapshot() MCPConfig {
+	s.refreshSettings()
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	return *s.cfg
+}
+
 func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", s.authMiddleware(http.HandlerFunc(s.handleMCP)))
@@ -81,16 +120,20 @@ func (s *Server) handler() http.Handler {
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+	cfg := s.cfgSnapshot()
 	w.Header().Set("Content-Type", "application/json")
 	out := map[string]any{
 		"status": "ok", "version": mcpVersion,
-		"allow_write":          s.cfg.AllowWrite,
-		"allow_config_write":   s.cfg.AllowConfigWrite,
-		"config_write_setting": s.cfg.ConfigWriteSetting,
+		"allow_write":          cfg.AllowWrite,
+		"allow_config_write":   cfg.AllowConfigWrite,
+		"config_write_setting": cfg.ConfigWriteSetting,
 		"uptime_seconds":       int(time.Since(s.startedAt).Seconds()),
 	}
-	if s.cfg.ConfigWriteWarning != "" {
-		out["config_write_warning"] = s.cfg.ConfigWriteWarning
+	if cfg.ConfigWriteWarning != "" {
+		out["config_write_warning"] = cfg.ConfigWriteWarning
+	}
+	if cfg.ReloadWarning != "" {
+		out["settings_reload_warning"] = cfg.ReloadWarning
 	}
 	_ = json.NewEncoder(w).Encode(out)
 }
@@ -236,13 +279,14 @@ func (s *Server) callTool(ctx context.Context, rawParams json.RawMessage) (any, 
 		params.Arguments = map[string]any{}
 	}
 	if tool.Write {
-		if !s.cfg.AllowWrite {
+		cfg := s.cfgSnapshot()
+		if !cfg.AllowWrite {
 			return toolErrorResult(fmt.Sprintf(
-				"write tool %s is disabled: set mcp_allow_write=\"true\" in /data/adb/box/settings.ini and restart MCP (/data/adb/modules/box_for_root/mcp/box.mcp restart) to enable", tool.Name)), nil
+				"write tool %s is disabled: set mcp_allow_write=\"true\" in /data/adb/box/settings.ini to enable (hot-reloaded, no MCP restart needed)", tool.Name)), nil
 		}
-		if tool.ConfigWrite && !s.cfg.AllowConfigWrite {
+		if tool.ConfigWrite && !cfg.AllowConfigWrite {
 			return toolErrorResult(fmt.Sprintf(
-				"config write tool %s is disabled: mcp_allow_config_write=\"false\" in /data/adb/box/settings.ini keeps operational write tools but refuses whole-config writes; set it to \"inherit\" or \"true\" and restart MCP (/data/adb/modules/box_for_root/mcp/box.mcp restart) to enable", tool.Name)), nil
+				"config write tool %s is disabled: mcp_allow_config_write=\"false\" in /data/adb/box/settings.ini keeps operational write tools but refuses whole-config writes; set it to \"inherit\" or \"true\" to enable (hot-reloaded, no MCP restart needed)", tool.Name)), nil
 		}
 		s.writeMu.Lock()
 		defer s.writeMu.Unlock()

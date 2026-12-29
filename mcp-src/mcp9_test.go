@@ -109,8 +109,7 @@ func TestMaintenanceWriteGate(t *testing.T) {
 	}
 	// config_write=false keeps operational maintenance tools usable.
 	srv2, _ := setupTestServer(t, true)
-	appendSettings(t, srv2, "update_geo=\"true\"\n")
-	srv2.cfg.AllowConfigWrite = false
+	appendSettings(t, srv2, "update_geo=\"true\"\nmcp_allow_config_write=\"false\"\n")
 	srv2.runner = func(_ context.Context, path string, args ...string) (string, error) {
 		return "ok", nil
 	}
