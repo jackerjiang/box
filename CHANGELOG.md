@@ -1,5 +1,5 @@
-#### Changelog 1.2.8-mcp24 - 29-12-2026
-- 允许经 MCP 恢复配置写权限
+#### Changelog 1.2.8-mcp25 - 29-12-2026
+- 修复 TUN 设备名解析（真机 auto_modify_config=false、期望 tun_device=meta，但 ip route replace default dev meta 报 Cannot find device meta、12 秒未检测到 TUN 设备，bypass 链已装 MCP 可达但 get_health warn）：旧 mihomo 解析取文件里任意第一处 device: 并默认 meta、sing-box 解析要求严格的 '"interface_name": "' 间距，auto_modify=false 时 prepare 不改配置，解析错名就对不存在的设备下导流路由。现装链前从核心配置解析实际设备——mihomo 只读顶层 tun 段的 device/enable/stack（块式与行内 {} 写法、引号/注释处理，不再误取其他段 device），sing-box 只读 type=tun 入站的 interface_name/stack（yq 优先，无 yq 时 JSON/JSONC 扫描器按入站对象解析，任意间距/压缩格式）；配置解析不到时从 ip link 实际接口探测常见 TUN 名（meta/Meta/tun0/utun/sing 等，排除 tailscale0，仅唯一候选才采用，多候选不猜回退默认）；等待设备由 12 秒延长到 30 秒，等待中非配置来源可再探测，超时与装链判定、route replace 失败日志均写明期望设备、来源、配置 device、tun.enable 与实际接口列表；auto_modify_config=false 且 mihomo tun.enable 非 true（或 sing-box 无 tun 入站）时明确警告需手动开启/添加并确认设备名
 
 #### Changelog 1.2.8-mcp24 - 29-12-2026
 - 允许经 MCP 恢复配置写权限：此前 mcp_allow_config_write=false 后 update_config_file 连改回 inherit 都被分级门控拦住，只能手动改 settings.ini 或 WebUI 开关。现 allow_write=true 且 config_write=false 时，update_config_file target=settings 仅当新内容与当前文件差异只涉及 mcp_allow_config_write 赋值行（增/删/改该行，占位符恢复后比对，严格赋值行匹配防 shell 命令藏行尾）时放行，结果带 permission_restore=true，热重读立即恢复；顺带改其他键、target=core、restore_config_backup 仍拒绝，dry_run 同规则

@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp24（versionCode 2026122912）。
+> 状态截至 1.2.8-mcp25（versionCode 2026122913）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -36,7 +36,7 @@
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp24.zip`（经 MCP 恢复配置写权限；TUN 共存装链失败不再整链拆除；settings 权限热重读；WebUI 四视图）：
+- 当前包 `box-1.2.8-mcp25.zip`（TUN 设备名按核心配置解析/接口探测；经 MCP 恢复配置写权限；TUN 共存装链失败不再整链拆除；settings 权限热重读；WebUI 四视图）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -338,6 +338,21 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
   在 TUN 手动路由时补 iptables enable。链缺失时核心 auto-route
   捕获默认路由含 tailnet 回包，是断连机制。
 
+- mcp25 TUN 设备名解析（真机 auto_modify=false、期望 meta 但
+  Cannot find device meta、链已装 MCP 可达 health warn 后修）：
+  旧解析 mihomo 取任意第一处 device: 并默认 meta、sing-box 要求
+  严格间距，auto_modify=false 时 prepare 不改配置，错名直接对
+  不存在设备下 route。现装链前 resolve_tun_device 从核心配置
+  解析——mihomo 顶层 tun 段 device/enable/stack（块式/行内 {}、
+  引号注释），sing-box type=tun 入站 interface_name/stack（yq
+  优先，无 yq 时 JSON/JSONC 对象扫描兜底）；解析不到从 ip link
+  探测常见 TUN 名（排除 tailscale0、唯一候选才采用、多候选不
+  猜回退默认 meta/tun0）；等待 12→30 秒，非配置来源等待中再
+  探测；超时/装链判定/route replace 失败日志写期望设备、来源
+  （config/probe/default）、配置 device、tun.enable 与实际接口
+  列表。auto_modify=false 且 mihomo tun.enable 非 true 或
+  sing-box 无 tun 入站时明确警告需手动开启/添加并确认设备名。
+
 ## 9. 构建与 CI
 
 - `build.sh` 打包模块 zip：排除 `mcp-src/`、包含 LICENSE；
@@ -363,7 +378,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp24）
+## 10. 演进记录（mcp1–mcp25）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -390,12 +405,14 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp21 | 37 | settings 校验改 sh -n 语法检查兼容 shell 段（if/mkdir/数组），修复逐行 key=value 误拒真机 settings.ini；坏 shell 语法仍拦截 | 以交付消息为准 |
 | mcp22 | 37 | settings 热重读：mcp_allow_write/mcp_allow_config_write/mcp_allow_cidrs 每次请求前重读、改后即生效（修复手动改 config_write=false 不重启不生效）；解析失败保留旧值 + settings_reload_warning；enable/listen/token 仍需重启 | 以交付消息为准 |
 | mcp23 | 37 | TUN 共存修复：forward 失败不再否决装链、jump/route 失败保留 bypass 链不拆除、route replace 重试+错误入日志、装链判定/装后验证入日志、prepare_mihomo 补 tun 缺失 auto-route 等键并回读校验、box.service start TUN 手动路由补 iptables enable、get_health tun_bypass 查 jump+导流表 | 以交付消息为准 |
-| mcp24 | 37 | 经 MCP 恢复配置写权限：config_write=false 时 update_config_file target=settings 仅 mcp_allow_config_write 行差异放行（其余/core/restore 拒绝，dry_run 同规则）；CI telegram-upload 开关变量名改 TG_UPLOAD_ENABLED | 以交付消息为准（当前） |
+| mcp24 | 37 | 经 MCP 恢复配置写权限：config_write=false 时 update_config_file target=settings 仅 mcp_allow_config_write 行差异放行（其余/core/restore 拒绝，dry_run 同规则）；CI telegram-upload 开关变量名改 TG_UPLOAD_ENABLED | 以交付消息为准 |
+
+| mcp25 | 37 | TUN 设备名解析修复：装链前 mihomo 只读顶层 tun 段 device/enable/stack（块式/行内）、sing-box 只读 type=tun 入站 interface_name（yq 优先、JSON/JSONC 扫描兜底）；解析不到从 ip link 探测常见 TUN 接口（排除 tailscale0、唯一候选才采用）；等待 12→30 秒，超时/装链/route 失败日志写期望设备+来源+配置值+实际接口列表；auto_modify=false 且 tun.enable 非 true（sing-box 无 tun 入站）明确警告手动开启 | 以交付消息为准（当前） |
 
 ⚠️ 已取代哈希警告：mcp3 曾多次重打包
 （`4d61cb98`、`7c0e1f5d`、`b2bdfa8f`、`ffa0ebc8`、`1ebcf110`），
 其中 `ffa0ebc8` 曾刷入真机、`1ebcf110` 未刷入即被 mcp4 取代；
-mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp24
+mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp25
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态
