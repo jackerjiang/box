@@ -293,6 +293,12 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   的 `allow_write` / `allow_config_write`。`tools/list` 中被分级
   关闭的工具描述会标注 currently disabled。
 - 改后热重读即时生效（下次请求），无需重启 MCP（mcp22 起）。
+- 恢复例外（mcp24 起）：`allow_write=true` 且
+  `mcp_allow_config_write="false"` 时，`update_config_file`
+  target=settings 若新内容与当前文件差异只涉及
+  `mcp_allow_config_write` 赋值行（增/删/改该行），允许写入以
+  恢复权限（结果带 `permission_restore=true`）；顺带改其他键、
+  target=core、restore 仍拒绝，dry_run 同规则。
 
 警告：配置写权限开启时，拿到 MCP token 的客户端可以改写你的全部
 代理配置（包括订阅与节点）。token 只存客户端安全存储、来源网段

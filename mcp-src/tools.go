@@ -51,9 +51,11 @@ func (s *Server) tools() []toolDef {
 		writeNote = " [requires mcp_allow_write=true, currently disabled]"
 	}
 	configWriteNote := writeNote
+	updateConfigNote := writeNote
 	rawReadNote := ""
 	if cfg.AllowWrite && !cfg.AllowConfigWrite {
 		configWriteNote = " [requires mcp_allow_config_write=inherit or true, currently disabled]"
+		updateConfigNote = " [config write currently disabled (mcp_allow_config_write=false), except target=settings changing solely the mcp_allow_config_write line to restore the permission]"
 	}
 	if !cfg.AllowConfigWrite {
 		rawReadNote = " [redact=false requires config-write permission (mcp_allow_write=true and mcp_allow_config_write not false), currently disabled]"
@@ -330,7 +332,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "update_config_file",
-			Description: "整份写入配置文件(target=core|settings)。content 中的 __BOX_REDACTED_n__ 占位符由服务端从当前文件恢复原值, 未知占位符拒绝写入。写入前用内核二进制校验(可用时)、自动备份旧文件、原子替换; expected_sha256 传 get_config_file 返回的 sha256 可防误覆盖(文件已变则在校验/备份前拒绝并返回当前 sha256); dry_run=true 只做占位符恢复+校验+脱敏 diff, 不写不备份不 reload; reload=true 时重启核心并检查进程与 controller /version(写入前 controller 已坏时不因此回滚), 不健康自动回滚备份并再重启。审计只记哈希不记内容。" + configWriteNote,
+			Description: "整份写入配置文件(target=core|settings)。content 中的 __BOX_REDACTED_n__ 占位符由服务端从当前文件恢复原值, 未知占位符拒绝写入。写入前用内核二进制校验(可用时)、自动备份旧文件、原子替换; expected_sha256 传 get_config_file 返回的 sha256 可防误覆盖(文件已变则在校验/备份前拒绝并返回当前 sha256); dry_run=true 只做占位符恢复+校验+脱敏 diff, 不写不备份不 reload; reload=true 时重启核心并检查进程与 controller /version(写入前 controller 已坏时不因此回滚), 不健康自动回滚备份并再重启。审计只记哈希不记内容。" + updateConfigNote,
 			Write:       true,
 			ConfigWrite: true,
 			InputSchema: schema(map[string]any{

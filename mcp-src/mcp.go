@@ -284,7 +284,13 @@ func (s *Server) callTool(ctx context.Context, rawParams json.RawMessage) (any, 
 			return toolErrorResult(fmt.Sprintf(
 				"write tool %s is disabled: set mcp_allow_write=\"true\" in /data/adb/box/settings.ini to enable (hot-reloaded, no MCP restart needed)", tool.Name)), nil
 		}
-		if tool.ConfigWrite && !cfg.AllowConfigWrite {
+		// update_config_file is exempt from this gate: with
+		// allow_write=true but config_write=false it may still
+		// restore the permission itself (target=settings, diff
+		// limited to the mcp_allow_config_write line), enforced
+		// inside toolUpdateConfigFile. Everything else, including
+		// restore_config_backup, stays refused here.
+		if tool.ConfigWrite && !cfg.AllowConfigWrite && tool.Name != "update_config_file" {
 			return toolErrorResult(fmt.Sprintf(
 				"config write tool %s is disabled: mcp_allow_config_write=\"false\" in /data/adb/box/settings.ini keeps operational write tools but refuses whole-config writes; set it to \"inherit\" or \"true\" to enable (hot-reloaded, no MCP restart needed)", tool.Name)), nil
 		}

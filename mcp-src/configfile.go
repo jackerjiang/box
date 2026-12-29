@@ -407,11 +407,60 @@ func (s *Server) toolUpdateConfigFile(ctx context.Context, args map[string]any) 
 			return nil, err
 		}
 	}
+	// Permission-restore exception (mcp24): callTool lets
+	// update_config_file past the config-write gate so a device
+	// with allow_write=true, config_write=false can restore the
+	// permission over MCP instead of needing a manual edit.
+	// Enforced here, after placeholder restore, so placeholders
+	// never count as a diff: target must be settings and the new
+	// content may differ from the current file only in
+	// mcp_allow_config_write assignment lines (add/remove/change).
+	// dry_run follows the same rule. Core stays refused.
+	permissionRestore := false
+	if !s.cfgSnapshot().AllowConfigWrite {
+		if target != "settings" {
+			return nil, fmt.Errorf("config write is disabled: mcp_allow_config_write=\"false\" in settings.ini refuses whole-config writes (target=%s); only target=settings changing solely the mcp_allow_config_write line is allowed, to restore the permission", target)
+		}
+		current, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("config write is disabled (mcp_allow_config_write=\"false\") and current settings.ini is unreadable, cannot verify a permission-only change: %w", err)
+		}
+		if !onlyConfigWriteKeyDiff(string(current), content) {
+			return nil, fmt.Errorf("config write is disabled: mcp_allow_config_write=\"false\" in settings.ini refuses whole-config writes; the submitted settings differ beyond the mcp_allow_config_write line, so this is not a permission-only restore. Submit content identical to the current file except that one line (or edit settings.ini / use the WebUI toggle)")
+		}
+		permissionRestore = true
+	}
 	result, err := s.writeConfigFileOpts(ctx, target, path, bin, []byte(content), opts)
 	if result != nil {
 		result["placeholders_restored"] = restoredCount
+		if permissionRestore {
+			result["permission_restore"] = true
+		}
 	}
 	return result, err
+}
+
+// configWriteKeyLineRe matches a strict mcp_allow_config_write
+// assignment line (quoted or bare value, optional trailing
+// comment). Anything else on the line (e.g. "; rm ...") does not
+// match, so shell commands cannot hide on the exempted line.
+var configWriteKeyLineRe = regexp.MustCompile(`^\s*mcp_allow_config_write\s*=\s*("[^"]*"|'[^']*'|[^\s;#]+)?\s*(#.*)?$`)
+
+// onlyConfigWriteKeyDiff reports whether newText differs from
+// oldText only in mcp_allow_config_write assignment lines:
+// removing those lines from both must leave byte-identical text.
+func onlyConfigWriteKeyDiff(oldText, newText string) bool {
+	strip := func(text string) string {
+		var b strings.Builder
+		for _, line := range strings.SplitAfter(text, "\n") {
+			if configWriteKeyLineRe.MatchString(strings.TrimRight(line, "\r\n")) {
+				continue
+			}
+			b.WriteString(line)
+		}
+		return b.String()
+	}
+	return strip(oldText) == strip(newText)
 }
 
 var backupNameRe = regexp.MustCompile(`^(core|settings)-(\d{8}-\d{6})(?:-(\d+))?$`)

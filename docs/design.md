@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp23（versionCode 2026122911）。
+> 状态截至 1.2.8-mcp24（versionCode 2026122912）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -36,7 +36,7 @@
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp23.zip`（TUN 共存装链失败不再整链拆除；settings 权限热重读；WebUI 四视图）：
+- 当前包 `box-1.2.8-mcp24.zip`（经 MCP 恢复配置写权限；TUN 共存装链失败不再整链拆除；settings 权限热重读；WebUI 四视图）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -182,7 +182,11 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
   inherit 并在 get_health/get_overview/healthz 警告。三处暴露
   解析后 allow_write/allow_config_write，tools/list 动态标注
   currently disabled。原文读自 mcp7 起属配置级权限，只读模式
-  下不可用（此前可用，属有意收紧）。
+  下不可用（此前可用，属有意收紧）。mcp24 恢复例外：
+  allow_write=true 且 config_write=false 时 update_config_file
+  target=settings 差异仅 mcp_allow_config_write 赋值行（增/删/改，
+  占位符恢复后比对、严格行匹配防 shell 藏行尾）放行恢复权限，
+  其余差异/core/restore 仍拒绝，dry_run 同规则。
 - 依赖 controller 的工具仅支持 mihomo / sing-box；xray / v2fly /
   hysteria 返回明确不支持，日志/启停/配置读写仍可用。
 - controller 地址每次调用按 settings.ini 指向的实际配置文件重新
@@ -359,7 +363,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp23）
+## 10. 演进记录（mcp1–mcp24）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -385,12 +389,13 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp20 | 37 | WebUI 设备名优先 DNSName 第一段（后台改名只改 DNSName），无 DNSName 回退 HostName；节点页/状态页 Self/排序同步 | 以交付消息为准 |
 | mcp21 | 37 | settings 校验改 sh -n 语法检查兼容 shell 段（if/mkdir/数组），修复逐行 key=value 误拒真机 settings.ini；坏 shell 语法仍拦截 | 以交付消息为准 |
 | mcp22 | 37 | settings 热重读：mcp_allow_write/mcp_allow_config_write/mcp_allow_cidrs 每次请求前重读、改后即生效（修复手动改 config_write=false 不重启不生效）；解析失败保留旧值 + settings_reload_warning；enable/listen/token 仍需重启 | 以交付消息为准 |
-| mcp23 | 37 | TUN 共存修复：forward 失败不再否决装链、jump/route 失败保留 bypass 链不拆除、route replace 重试+错误入日志、装链判定/装后验证入日志、prepare_mihomo 补 tun 缺失 auto-route 等键并回读校验、box.service start TUN 手动路由补 iptables enable、get_health tun_bypass 查 jump+导流表 | 以交付消息为准（当前） |
+| mcp23 | 37 | TUN 共存修复：forward 失败不再否决装链、jump/route 失败保留 bypass 链不拆除、route replace 重试+错误入日志、装链判定/装后验证入日志、prepare_mihomo 补 tun 缺失 auto-route 等键并回读校验、box.service start TUN 手动路由补 iptables enable、get_health tun_bypass 查 jump+导流表 | 以交付消息为准 |
+| mcp24 | 37 | 经 MCP 恢复配置写权限：config_write=false 时 update_config_file target=settings 仅 mcp_allow_config_write 行差异放行（其余/core/restore 拒绝，dry_run 同规则）；CI telegram-upload 开关变量名改 TG_UPLOAD_ENABLED | 以交付消息为准（当前） |
 
 ⚠️ 已取代哈希警告：mcp3 曾多次重打包
 （`4d61cb98`、`7c0e1f5d`、`b2bdfa8f`、`ffa0ebc8`、`1ebcf110`），
 其中 `ffa0ebc8` 曾刷入真机、`1ebcf110` 未刷入即被 mcp4 取代；
-mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp23
+mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp24
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态
