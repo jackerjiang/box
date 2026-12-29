@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp25（versionCode 2026122913）。
+> 状态截至 1.2.8-mcp26（versionCode 2026122914）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -36,7 +36,7 @@
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp25.zip`（TUN 设备名按核心配置解析/接口探测；经 MCP 恢复配置写权限；TUN 共存装链失败不再整链拆除；settings 权限热重读；WebUI 四视图）：
+- 当前包 `box-1.2.8-mcp26.zip`（备份迁移导出/导入；TUN 设备名按核心配置解析/接口探测；经 MCP 恢复配置写权限；settings 权限热重读；WebUI 四视图）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -378,7 +378,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp25）
+## 10. 演进记录（mcp1–mcp26）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -407,12 +407,13 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp23 | 37 | TUN 共存修复：forward 失败不再否决装链、jump/route 失败保留 bypass 链不拆除、route replace 重试+错误入日志、装链判定/装后验证入日志、prepare_mihomo 补 tun 缺失 auto-route 等键并回读校验、box.service start TUN 手动路由补 iptables enable、get_health tun_bypass 查 jump+导流表 | 以交付消息为准 |
 | mcp24 | 37 | 经 MCP 恢复配置写权限：config_write=false 时 update_config_file target=settings 仅 mcp_allow_config_write 行差异放行（其余/core/restore 拒绝，dry_run 同规则）；CI telegram-upload 开关变量名改 TG_UPLOAD_ENABLED | 以交付消息为准 |
 
-| mcp25 | 37 | TUN 设备名解析修复：装链前 mihomo 只读顶层 tun 段 device/enable/stack（块式/行内）、sing-box 只读 type=tun 入站 interface_name（yq 优先、JSON/JSONC 扫描兜底）；解析不到从 ip link 探测常见 TUN 接口（排除 tailscale0、唯一候选才采用）；等待 12→30 秒，超时/装链/route 失败日志写期望设备+来源+配置值+实际接口列表；auto_modify=false 且 tun.enable 非 true（sing-box 无 tun 入站）明确警告手动开启 | 以交付消息为准（当前） |
+| mcp25 | 37 | TUN 设备名解析修复：装链前 mihomo 只读顶层 tun 段 device/enable/stack（块式/行内）、sing-box 只读 type=tun 入站 interface_name（yq 优先、JSON/JSONC 扫描兜底）；解析不到从 ip link 探测常见 TUN 接口（排除 tailscale0、唯一候选才采用）；等待 12→30 秒，超时/装链/route 失败日志写期望设备+来源+配置值+实际接口列表；auto_modify=false 且 tun.enable 非 true（sing-box 无 tun 入站）明确警告手动开启 | 以交付消息为准 |
+| mcp26 | 37 | 备份迁移：box.backup export 打包 settings/核心配置/token/controller-secret/authkey/tailscale-state 到 Download（含 MANIFEST、600、含密钥警告）；import 校验清单（拒绝对路径/清单外文件）、导入前备份当前文件、恢复收紧权限并重启核心/MCP/Tailscale；WebUI 状态页加备份迁移分区（confirm 警告） | 以交付消息为准（当前） |
 
 ⚠️ 已取代哈希警告：mcp3 曾多次重打包
 （`4d61cb98`、`7c0e1f5d`、`b2bdfa8f`、`ffa0ebc8`、`1ebcf110`），
 其中 `ffa0ebc8` 曾刷入真机、`1ebcf110` 未刷入即被 mcp4 取代；
-mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp25
+mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp26
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态

@@ -163,6 +163,13 @@
   <div class="row tappable" id="copy-row"><span class="k blue">复制客户端配置</span></div>
 </div>
 <p class="footnote">客户端以 HTTP 方式连接，路径为 /mcp，并在 Authorization 请求头里以 Bearer 方式带上令牌。请妥善保管令牌：持有它就能读取服务器提供的全部内容，并按权限执行写操作。</p>
+
+<h2>备份迁移</h2>
+<div class="card">
+  <div class="row tappable" id="backup-export-row"><span class="k blue">导出备份</span><span class="v"><span class="chev">›</span></span></div>
+  <div class="row tappable" id="backup-import-row"><span class="k blue">导入备份</span><span class="v"><span class="chev">›</span></span></div>
+</div>
+<p class="footnote">导出把 settings、核心配置、MCP 令牌、Tailscale 身份打包到 /sdcard/Download/box-backup-&lt;时间&gt;.tar.gz。备份含密钥，切勿外传，迁移后删除手机上的副本。导入自动取 Download 里最新一份 box-backup*.tar.gz，校验清单、备份当前文件后恢复并重启核心/MCP/Tailscale。</p>
 </div>
 
 <div class="view" id="view-logs">
@@ -216,7 +223,7 @@ function hasBridge() { return !!(window.ksu && typeof ksu.exec === "function"); 
 // stderr). Passing a function object never fires. Some bridges also
 // return a promise; support both.
 var execSeq = 0;
-function exec(cmd) {
+function exec(cmd, timeoutMs) {
   return new Promise(function (resolve, reject) {
     if (!hasBridge()) { reject(new Error("no ksu bridge")); return; }
     var done = false;
@@ -225,9 +232,9 @@ function exec(cmd) {
       if (!done) {
         done = true;
         try { delete window[name]; } catch (e) { window[name] = undefined; }
-        reject(new Error("ksu.exec 超时（8 秒无回调）"));
+        reject(new Error("ksu.exec 超时（无回调）"));
       }
-    }, 8000);
+    }, timeoutMs || 8000);
     function finish(errno, stdout, stderr) {
       if (done) return;
       done = true;
@@ -419,6 +426,23 @@ $("copy-row").onclick = function () {
       fallback();
     }
   }).catch(function (e) { msg("读取令牌失败: " + e); });
+};
+
+function runBackup(action, confirmText) {
+  if (!hasBridge()) { msg("无 ksu 桥，无法执行备份。"); return; }
+  if (!confirm(confirmText)) return;
+  msg(action === "export" ? "正在导出备份…" : "正在导入备份并重启服务…");
+  exec("/data/adb/box/scripts/box.backup " + action + " 2>&1", 60000).then(function (r) {
+    var out = (r.stdout || "").trim();
+    msg(r.errno === 0 ? out.split("\n").slice(-3).join(" ") : "失败：" + out.split("\n").slice(-3).join(" "));
+    refresh();
+  }).catch(function (e) { msg("备份执行失败: " + e); });
+}
+$("backup-export-row").onclick = function () {
+  runBackup("export", "导出备份到 /sdcard/Download？备份包含 MCP 令牌、Tailscale 身份等密钥，切勿外传。");
+};
+$("backup-import-row").onclick = function () {
+  runBackup("import", "导入 Download 里最新的 box-backup*.tar.gz？将覆盖当前 settings、核心配置与密钥（当前文件会先备份），并重启核心/MCP/Tailscale。只导入自己导出的备份。");
 };
 
 // --- Segmented views: 状态 / 日志 / 节点 / 健康 ---
