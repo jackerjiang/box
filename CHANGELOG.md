@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp28 - 02-01-2027
+- 只保留 mihomo，移除其他内核
+
+#### Changelog 1.2.8-mcp28 - 02-01-2027
 - 只保留 mihomo：移除 sing-box / xray / v2fly / hysteria / v2ray 支持，模块定位改为 mihomo 专用。settings.ini 的 bin_name 固定/只接受 mihomo，删除其他内核的订阅与配置文件路径等配置项；WebUI、README 与 docs 同步删除其他内核分支与文案。旧配置 bin_name 非 mihomo 会报错：升级前请把 bin_name 改回 mihomo，并把核心配置迁移到 mihomo/config.yaml（订阅改用 subscription_url_mihomo）
 
 #### Changelog 1.2.8-mcp27 - 29-12-2026
