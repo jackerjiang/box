@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp38 - 02-01-2027
+- 回退全局锁
+
+#### Changelog 1.2.8-mcp38 - 02-01-2027
 - 回退全局锁（mcp33 引入，mcp36 祖先重入/mcp37 同进程组+显式 token 两修真机仍自锁：启停等满超时、启动后断网）：移除 service/tool/iptables 入口取锁、settings.ini 全部 box_lock 函数、嵌套调用 token 前缀与 MCP 脚本独立进程组，启停恢复 mcp32 前的直接执行；start.sh 开机清理旧版残留 run/box.lock 目录。保留 mcp33 下载校验/settings 报告与 0600、mcp34 NAT DNS 链拆分、mcp35 pid 判断统一
 
 #### Changelog 1.2.8-mcp37 - 02-01-2027
