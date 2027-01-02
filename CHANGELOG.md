@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp36 - 02-01-2027
+- 修全局锁自死锁
+
+#### Changelog 1.2.8-mcp36 - 02-01-2027
 - 修全局锁死锁（真机重启后服务起不来，提示等待全局锁释放、持有者 box.service stop）：嵌套调用靠继承 BOX_LOCK_TOKEN 重入，但 token 在 inotifyd/管理器 su 等入口可能不传递，子进程等祖先释放锁而死锁；重启残留锁目录还在，refresh 的 stop 与随后的 start 连环等待。现三重兜底——持有者为自身或祖先进程时沿 ppid 链识别并重入放行（认领 token，释放仍由祖先负责）；start.sh 开机早期直接清理残留锁（此时无合法持有者）；锁创建时间早于本次开机时间（/proc/stat btime）判残留回收，pid 复用骗不过。service/tool/iptables 另加 INT/TERM trap 释放锁后退出，被杀不再留锁
 
 #### Changelog 1.2.8-mcp35 - 02-01-2027
