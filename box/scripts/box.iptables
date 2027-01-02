@@ -2363,9 +2363,7 @@ bin_alive() {
     log Error "${bin_name} 服务未运行。"
     log Error "请检查 ${bin_name}.log 获取更多信息。"
     log Error "正在清理僵尸进程 $PID"
-    for bin in "${bin_list[@]}"; do
-      killall -15 "${bin}" >/dev/null 2>&1 || busybox pkill -15 "${bin}" >/dev/null 2>&1
-    done
+    box_kill_stray_cores -15
     cleanup_iptables
     [ -f "${box_pid}" ] && rm -f "${box_pid}"
     return 1
@@ -2375,7 +2373,7 @@ bin_alive() {
 }
 
 probe_user_group() {
-  if PID=$(busybox pidof ${bin_name}) ; then
+  if PID=$(box_core_pid) ; then
     box_user=$(stat -c %U /proc/$PID)
     box_group=$(stat -c %G /proc/$PID)
     return 0
@@ -2436,19 +2434,10 @@ core_ready_once() {
       return 1
       ;;
   esac
-  if ! kill -0 "${pid}" 2>/dev/null; then
-    gate_fail_reason="核心 pid ${pid} 不存活"
+  if ! box_pid_alive "${pid}" "${bin_path}" "/${bin_name}" " ${bin_name} "; then
+    gate_fail_reason="核心 pid ${pid} 不存活或 cmdline 不匹配 ${bin_name}（疑似 pid 复用）"
     return 1
   fi
-  cmdline=$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null)
-  case "${cmdline}" in
-    *"${bin_path}"*|*"${bin_name}"*)
-      ;;
-    *)
-      gate_fail_reason="核心 pid ${pid} cmdline 不匹配 ${bin_name}（疑似 pid 复用）"
-      return 1
-      ;;
-  esac
   addr="$(core_controller_addr)"
   if [ -n "${addr}" ] && ! controller_listening "${addr}"; then
     gate_fail_reason="核心 controller ${addr} 未监听"

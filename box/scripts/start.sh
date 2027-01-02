@@ -42,15 +42,9 @@ start_service() {
 }
 
 enable_iptables() {
-  PIDS=("mihomo" "xray" "sing-box" "v2fly")
-  PID=""
-  i=0
-  while [ -z "$PID" ] && [ "$i" -lt "${#PIDS[@]}" ]; do
-    PID=$($busybox pidof "${PIDS[$i]}")
-    i=$((i+1))
-  done
-
-  if [ -n "$PID" ]; then
+  # pid 文件+cmdline 校验（settings.ini 的 box_any_core_alive），
+  # 不按进程名猜；settings 未加载时回退 pid 文件存在性由门控兜底
+  if box_any_core_alive 2>/dev/null; then
     "${scripts_dir}/box.iptables" enable > "/dev/null" 2>&1
   fi
 }
@@ -66,14 +60,9 @@ net_inotifyd() {
 }
 
 start_inotifyd() {
-  PIDs=($($busybox pidof inotifyd))
-  for PID in "${PIDs[@]}"; do
-    if grep -q -e "box.inotify" -e "net.inotify" "/proc/$PID/cmdline"; then
-      kill -9 "$PID"
-    fi
-    # if grep -q "box.inotify" "/proc/$PID/cmdline"; then
-      # kill -9 "$PID"
-    # fi
+  # cmdline 含本模块 inotify 脚本的才是旧实例
+  for PID in $(box_find_pids "box.inotify" "net.inotify" 2>/dev/null); do
+    kill -9 "$PID" 2>/dev/null
   done
   inotifyd "${scripts_dir}/box.inotify" "${moddir}" > "/dev/null" 2>&1 &
   net_inotifyd

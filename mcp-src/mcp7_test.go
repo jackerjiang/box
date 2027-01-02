@@ -172,7 +172,11 @@ func healthStatuses(t *testing.T, srv *Server) (string, map[string]healthCheck) 
 
 func TestGetHealthPassWarnFail(t *testing.T) {
 	srv, _ := setupTestServer(t, true) // tun + tailscale_enable=true
-	// Core pid = this test process (alive).
+	// Core pid = this test process, with a fake /proc cmdline
+	// matching the core binary (corePid validates cmdline, mcp35).
+	srv.procRoot = t.TempDir()
+	mustWrite(t, filepath.Join(srv.procRoot, fmt.Sprint(os.Getpid()), "cmdline"),
+		"/data/adb/box/bin/mihomo\x00-d\x00/data/adb/box/mihomo\x00", 0o644)
 	mustWrite(t, filepath.Join(srv.paths.runDir(), "box.pid"),
 		fmt.Sprintf("%d\n", os.Getpid()), 0o644)
 	// Oversize core log -> warn.

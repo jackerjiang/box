@@ -1,5 +1,5 @@
-#### Changelog 1.2.8-mcp34 - 02-01-2027
-- NAT DNS链拆分+失败日志带stderr
+#### Changelog 1.2.8-mcp35 - 02-01-2027
+- pid 判断统一：全仓进程存活/状态判断统一走 pid 文件 + cmdline 校验（settings.ini 新增 box_core_pid/box_find_pids/box_stray_core_pids/box_any_core_alive/box_kill_stray_cores），清除 pidof/pgrep/pkill/killall 按进程名判断残留——service status/box_bin_status（含运行时间按 pid 查）、start_box 残留核心检测、stop_box/force_stop/box_bin_alive 只杀 cmdline 路径匹配的本模块核心（同名无关进程不再误杀）、stop_cron/box_run_crontab 只认 cmdline 含 crond -c <box_run>、box.tool restart_box、box.iptables bin_alive/probe_user_group/core_ready 门控、start.sh enable_iptables/start_inotifyd（cmdline 含 box.inotify/net.inotify）；MCP get_health core_process/get_overview core_running/get_core_memory/coreRunning 改 corePid() 校验 cmdline 含核心 bin（pid 复用不再报运行中）；MCP/Tailscale stop 强杀前复查仍是自身进程，防 pid 退出被复用误杀
 
 #### Changelog 1.2.8-mcp34 - 02-01-2027
 - 修 NAT DNS 链 owner 钩子问题（真机 mcp32/mcp33 确定性失败：`iptables -t nat -I PREROUTING -j NAT_DNS_FORWARD` 被拒，热点转发 DNS 劫持一直没生效）：owner 匹配只适用于 OUTPUT 钩子，含核心进程 owner 旁路规则的链不允许从 nat PREROUTING 跳入。NAT_DNS_FORWARD 与 NAT_DNS_HIJACK（含 IPv6 的 *6）拆两条链——`<base>_PRE` 挂 PREROUTING（无 owner 规则，管热点/转发流量），`<base>` 挂 OUTPUT（含 owner 旁路，管本机流量，核心本机 DNS 只走 OUTPUT 语义不变）；升级时清理旧版 PREROUTING 直跳 `<base>` 的残留跳转，disable 同步清理两条链与全部跳转

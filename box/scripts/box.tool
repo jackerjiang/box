@@ -312,10 +312,7 @@ restart_box() {
   
   "${scripts_dir}/box.service" restart "$core_to_restart"
   
-  local pid
-  pid=$(busybox pidof "$core_to_restart")
-
-  if [ -n "$pid" ]; then
+  if box_core_alive || [ -n "$(box_stray_core_pids "$core_to_restart")" ]; then
     log Info "$core_to_restart 重启完成 [$(date +"%F %R")]"
   else
     log Error "重启 $core_to_restart 失败."
