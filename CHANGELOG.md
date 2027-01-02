@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp29 - 02-01-2027
+- 改名 Mihomo for Root，含旧目录迁移
+
+#### Changelog 1.2.8-mcp29 - 02-01-2027
 - 全改名 Mihomo for Root：模块 ID box_for_root 改 mihomo_for_root，工作目录 /data/adb/box 改 /data/adb/mihomo，脚本 box.service/box.tool/box.iptables/box.backup/box.mcp/box.tailscale 改 mihomo.*，MCP 工具 start_box/stop_box 改 start_mihomo/stop_mihomo，iptables 链 BOX_* 改 MIHOMO_*，脱敏占位符改 __MIHOMO_REDACTED_n__（旧占位符仍可恢复），备份改 mihomo-backup-*.tar.gz（旧 box-backup 仍可导入），仓库与 updateJson 改 jackerjiang/mihomo-for-root。customize.sh 检测旧 /data/adb/box 时自动迁移 settings.ini（键名 box_* 改 mihomo_*）、核心配置、mcp.token、controller-secret、tailscale.authkey 与 tailscale-state 到新目录，移除旧开机脚本，旧目录保留作备份不删除，确认正常后请在管理器卸载旧模块 box_for_root 并可手动删除旧目录。上游致谢 boxproxy/box 出处保留
 
 #### Changelog 1.2.8-mcp28 - 02-01-2027
