@@ -143,7 +143,7 @@ box_check_logs() {
 
 box_bin_alive() {
   local PID=$(<"${box_pid}" 2>/dev/null)
-  if ! kill -0 "$PID" >/dev/null 2>&1; then
+  if ! box_core_alive; then
     log Error "${bin_name} 服务未运行。$(<"${box_run}/${bin_name}.log")"
     log Error "清理无效 pid $PID"
     for bin in "${bin_list[@]}"; do
@@ -1618,7 +1618,8 @@ stop_cron() {
   if ! busybox pkill -f "busybox crond" >/dev/null 2>&1; then
     cronkill=$(busybox pgrep -f "crond -c ${box_run}")
     for cron in ${cronkill}; do
-      kill -15 "${cron}" >/dev/null 2>&1
+      # pid 复用防护：cmdline 确认是 crond 才杀
+      box_pid_alive "${cron}" "crond" && kill -15 "${cron}" >/dev/null 2>&1
     done
   fi
 }
@@ -1628,7 +1629,7 @@ force_stop() {
   local PID
   PID=$(cat "${box_pid}" 2>/dev/null)
 
-  if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+  if box_core_alive; then
     kill -9 "$PID" >/dev/null 2>&1
   else
     for bin in "${bin_list[@]}"; do
@@ -1647,6 +1648,20 @@ if ! command -v busybox &> /dev/null; then
   log Error "$(which busybox) 命令未找到"
   exit 1
 fi
+
+# 全局锁（mcp33）：写操作串行化，stop/kcron 清理类强制回收不被残留锁卡死，status 只读不取锁。
+BOX_LOCK_CMD="$0 $*"
+case "$1" in
+  start|restart|cron)
+    box_lock_acquire || exit 1
+    trap box_lock_release EXIT
+    box_settings_dup_check || true
+    ;;
+  stop|kcron)
+    box_lock_acquire_force || exit 1
+    trap box_lock_release EXIT
+    ;;
+esac
 
 case "$1" in
   start)

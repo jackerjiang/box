@@ -2338,7 +2338,7 @@ box_etc() {
 
 bin_alive() {
   local PID=$(<"${box_pid}" 2>/dev/null)
-  if ! kill -0 "$PID" >/dev/null; then
+  if ! box_core_alive; then
     log Error "$(<"${box_run}/${bin_name}.log")"
     log Error "${bin_name} 服务未运行。"
     log Error "请检查 ${bin_name}.log 获取更多信息。"
@@ -3117,6 +3117,19 @@ log_iptables_results() {
   local applied_uids=$(cat "${uid_list}" 2>/dev/null | tr '\n' ' ')
   [ -n "$applied_uids" ] && log Debug "UID 列表: ${applied_uids}"
 }
+
+# 全局锁（mcp33）：enable/renew 串行化；disable 清理类强制回收，残留锁卡不住清理。
+BOX_LOCK_CMD="$0 $*"
+case "$1" in
+  enable|renew)
+    box_lock_acquire || exit 1
+    trap box_lock_release EXIT
+    ;;
+  disable)
+    box_lock_acquire_force || exit 1
+    trap box_lock_release EXIT
+    ;;
+esac
 
 runtime_loaded="false"
 if [ "$1" = "disable" ]; then

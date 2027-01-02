@@ -287,6 +287,15 @@ if [ "${backup_box}" = "true" ]; then
         ui_print "  - 已选择使用新版 settings.ini（不应用旧版设置）"
       else
         mv /data/adb/box/settings.ini /data/adb/box/settings.ini.new
+        # mcp33: 合并前报告旧 settings 的重复键与未知键（新版无此键、
+        # 合并会丢弃），不再静默丢弃；只报告不自动保留未知键。
+        dup_keys=$(grep -E '^[a-zA-Z_][a-zA-Z0-9_]*=' "${temp_dir}/settings.ini" | cut -d= -f1 | sort | uniq -d | tr '\n' ' ')
+        [ -n "$dup_keys" ] && ui_print "! 旧 settings.ini 重复键（后者覆盖前者）: $dup_keys"
+        unknown_keys=""
+        for old_key in $(grep -E '^[a-zA-Z_][a-zA-Z0-9_]*=' "${temp_dir}/settings.ini" | cut -d= -f1 | sort -u); do
+          grep -q -E "^${old_key}=" "/data/adb/box/settings.ini.new" || unknown_keys="${unknown_keys} ${old_key}"
+        done
+        [ -n "$unknown_keys" ] && ui_print "! 旧 settings.ini 未知键（新版无此键，合并将丢弃）:${unknown_keys}"
         grep -E '^[a-zA-Z0-9_]+=' "${temp_dir}/settings.ini" | while IFS='=' read -r key value; do
           [ -z "${key}" ] && continue
           echo "${key}" | grep -qE '^[a-zA-Z0-9_]+' || continue
@@ -380,6 +389,9 @@ if [ "$backup_box" = "true" ] && [ -n "$temp_dir" ] && [ -d "$temp_dir" ]; then
     ui_print "- 备份已保留在: ${temp_dir}"
   fi
 fi
+
+# settings.ini 含 githubtoken 等明文，收紧 0600（mcp33；WebUI/MCP 以 root 读不受影响）
+chmod 600 /data/adb/box/settings.ini 2>/dev/null
 
 ui_print "- MCP 服务默认关闭。如需启用，阅读 docs/mcp.md 后将"
 ui_print "  /data/adb/box/settings.ini 中 mcp_enable 改为 true 并重启。"

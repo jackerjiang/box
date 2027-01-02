@@ -11,17 +11,47 @@ busybox mkdir -p "$(dirname "$TOOL_LOG")"
 box_log="$TOOL_LOG"
 
 # 设置 GitHub API 访问配置
-setup_github_api() {
-  rev1="busybox wget --no-check-certificate -qO-"
+# mcp33: 默认校验证书（去 --insecure/--no-check-certificate），
+# 带超时；仅 TLS 类失败才回退不校验证书并警告（镜像/自签场景）。
+github_fetch() {
+  local url="$1" rc=0
   if which curl >/dev/null; then
-    rev1="curl --insecure -sL"
-  fi
-  if [ -n "$githubtoken" ]; then
-    if which curl >/dev/null; then
-      rev1="curl --insecure -sL -H \"Authorization: token ${githubtoken}\""
+    if [ -n "$githubtoken" ]; then
+      curl -sL --connect-timeout 15 --max-time "${BOX_DOWNLOAD_TIMEOUT:-300}" -H "Authorization: token ${githubtoken}" "${url}" && return 0
     else
-      rev1="busybox wget --no-check-certificate -qO- --header=\"Authorization: token ${githubtoken}\""
+      curl -sL --connect-timeout 15 --max-time "${BOX_DOWNLOAD_TIMEOUT:-300}" "${url}" && return 0
     fi
+    rc=$?
+    case "${rc}" in
+      35|51|58|60|77|83|90|91)
+        echo "$(date '+%Y-%m-%d %H:%M:%S') [Warn]: GitHub API TLS 校验失败 (curl ${rc})，回退不校验证书" >> "${TOOL_LOG}" 2>/dev/null
+        if [ -n "$githubtoken" ]; then
+          curl --insecure -sL --connect-timeout 15 --max-time "${BOX_DOWNLOAD_TIMEOUT:-300}" -H "Authorization: token ${githubtoken}" "${url}"
+        else
+          curl --insecure -sL --connect-timeout 15 --max-time "${BOX_DOWNLOAD_TIMEOUT:-300}" "${url}"
+        fi
+        return $?
+        ;;
+      *) return "${rc}" ;;
+    esac
+  else
+    if [ -n "$githubtoken" ]; then
+      busybox wget -qO- -T 30 --header="Authorization: token ${githubtoken}" "${url}" && return 0
+    else
+      busybox wget -qO- -T 30 "${url}" && return 0
+    fi
+    echo "$(date '+%Y-%m-%d %H:%M:%S') [Warn]: GitHub API wget 失败，回退不校验证书" >> "${TOOL_LOG}" 2>/dev/null
+    if [ -n "$githubtoken" ]; then
+      busybox wget --no-check-certificate -qO- -T 30 --header="Authorization: token ${githubtoken}" "${url}"
+    else
+      busybox wget --no-check-certificate -qO- -T 30 "${url}"
+    fi
+  fi
+}
+
+setup_github_api() {
+  rev1="github_fetch"
+  if [ -n "$githubtoken" ]; then
     log Debug "GitHub Token 已配置，将使用认证访问 GitHub API"
   else
     log Debug "未配置 GitHub Token，将使用匿名访问 GitHub API"
@@ -37,76 +67,119 @@ mask_url() {
 divider() {
   [ -n "$box_log" ] && log Info "----------------------------------------" >/dev/null
 }
-trap divider EXIT
+trap 'divider; box_lock_release' EXIT
 log Info "执行命令: $0 $@"
 
 # 更新文件
+# mcp33 下载校验：超时、临时文件下载、非空+magic 校验、可选
+# sha256（BOX_EXPECTED_SHA256，上游有 checksum 的核心传入）后
+# 原子替换；默认校验证书，TLS 类失败才回退 --insecure 并警告。
+# 失败保留原文件（不再先 mv 走原文件，下载期目标不缺失）。
+download_magic_ok() {
+  local file="$1" target="$2" hex
+  hex=$(busybox dd if="${file}" bs=8 count=1 2>/dev/null | busybox od -An -tx1 2>/dev/null | tr -d ' \n')
+  case "${target}" in
+    *.tar.gz|*.tgz|*.gz)
+      case "${hex}" in 1f8b*) return 0 ;; *) return 1 ;; esac ;;
+    *.zip)
+      case "${hex}" in 504b*) return 0 ;; *) return 1 ;; esac ;;
+    *.tar.xz|*.xz)
+      case "${hex}" in fd377a585a00*) return 0 ;; *) return 1 ;; esac ;;
+    */bin/yq|*/bin/hysteria|*/bin/mihomo|*/bin/sing-box|*/bin/xray|*/bin/v2fly|*/bin/curl)
+      case "${hex}" in 7f454c46*) return 0 ;; *) return 1 ;; esac ;;
+    *)
+      # 配置/订阅/geo 数据无统一 magic：拒绝 HTML 错误页冒充。
+      case "${hex}" in 3c21*|3c68746d6c*|3c48544d4c*) return 1 ;; *) return 0 ;; esac ;;
+  esac
+}
+
 upfile() {
   local file="$1"
   local update_url="$2"
-  local custom_ua="$3" # 接收自定义 User-Agent
-  local current_ua
+  local custom_ua="$3"
+  local current_ua="${custom_ua:-${user_agent}}"
+  local tmp_file="${file}.download.$$"
+  local timeout="${BOX_DOWNLOAD_TIMEOUT:-300}"
 
-  # 如果提供了自定义 UA, 则使用它; 否则使用全局默认值
-  if [ -n "${custom_ua}" ]; then
-    current_ua="${custom_ua}"
-  else
-    current_ua="${user_agent}"
-  fi
-
-  local file_bak="${file}.bak"
-  [ -f "${file}" ] && mv "${file}" "${file_bak}"
-
-  # 使用 ghproxy
   if [ "${use_ghproxy}" = "true" ] && [[ "${update_url}" == @(https://github.com/*|https://raw.githubusercontent.com/*|https://gist.github.com/*|https://gist.githubusercontent.com/*) ]]; then
     update_url="${url_ghproxy}/${update_url}"
   fi
-  
+
   log_url="${update_url}"
-  if [ "${LOG_MASK_URL}" = "mask" ]; then
-    log_url="$(mask_url "${update_url}")"
-  fi
+  [ "${LOG_MASK_URL}" = "mask" ] && log_url="$(mask_url "${update_url}")"
   log Info "开始下载: ${log_url}"
-  log Debug "保存到: ${file}"
-  log Debug "使用 User-Agent: ${current_ua}"
+  log Debug "保存到: ${file}（临时文件 ${tmp_file}，校验后原子替换）"
+  mkdir -p "$(dirname "${file}")" 2>/dev/null
+  rm -f "${tmp_file}" 2>/dev/null
 
+  local http_code="" rc=0
   if which curl >/dev/null; then
-    http_code=$(curl -L -s --insecure --http1.1 --compressed --user-agent "${current_ua}" -o "${file}" -w "%{http_code}" "${update_url}")
-    curl_exit_code=$?
-
-    if [ ${curl_exit_code} -ne 0 ]; then
-      log Error "使用 curl 下载失败 (退出码: ${curl_exit_code})"
-      [ -f "${file_bak}" ] && mv "${file_bak}" "${file}"
-      return 1
+    http_code=$(curl -L -s --http1.1 --compressed --connect-timeout 15 --max-time "${timeout}" --user-agent "${current_ua}" -o "${tmp_file}" -w "%{http_code}" "${update_url}")
+    rc=$?
+    case "${rc}" in
+      35|51|58|60|77|83|90|91)
+        log Warning "TLS 校验失败 (curl ${rc})，回退不校验证书重试: ${log_url}"
+        http_code=$(curl -L -s --insecure --http1.1 --compressed --connect-timeout 15 --max-time "${timeout}" --user-agent "${current_ua}" -o "${tmp_file}" -w "%{http_code}" "${update_url}")
+        rc=$?
+        ;;
+    esac
+    if [ "${rc}" -ne 0 ]; then
+      log Error "使用 curl 下载失败 (退出码: ${rc}，超时 ${timeout}s)"
+      rm -f "${tmp_file}"; return 1
     fi
-
-    if [ "${http_code}" -ne 200 ]; then
+    if [ "${http_code}" != "200" ]; then
       log Error "下载失败: 服务器返回 HTTP 状态码 ${http_code}"
-      [ -f "${file_bak}" ] && mv "${file_bak}" "${file}"
-      return 1
+      rm -f "${tmp_file}"; return 1
     fi
   else
-    if ! busybox wget --no-check-certificate -q -U "${current_ua}" -O "${file}" "${update_url}"; then
-      log Error "使用 wget 下载失败"
-      [ -f "${file_bak}" ] && mv "${file_bak}" "${file}"
-      return 1
+    if ! busybox wget -q -T 30 -U "${current_ua}" -O "${tmp_file}" "${update_url}"; then
+      log Warning "wget 下载失败，回退不校验证书重试: ${log_url}"
+      if ! busybox wget --no-check-certificate -q -T 30 -U "${current_ua}" -O "${tmp_file}" "${update_url}"; then
+        log Error "使用 wget 下载失败"
+        rm -f "${tmp_file}"; return 1
+      fi
     fi
   fi
 
-  if [ ! -s "${file}" ]; then
+  if [ ! -s "${tmp_file}" ]; then
     log Error "下载失败: 文件为空"
-    [ -f "${file_bak}" ] && mv "${file_bak}" "${file}"
-    return 1
+    rm -f "${tmp_file}"; return 1
   fi
-  
+  if ! download_magic_ok "${tmp_file}" "${file}"; then
+    log Error "下载校验失败: 文件头 magic 与目标类型不符（疑似错误页/损坏）: ${file}"
+    rm -f "${tmp_file}"; return 1
+  fi
+  if [ -n "${BOX_EXPECTED_SHA256:-}" ]; then
+    local actual=""
+    if command -v sha256sum >/dev/null 2>&1; then
+      actual=$(sha256sum "${tmp_file}" 2>/dev/null | awk '{print $1}')
+    elif busybox sha256sum "${tmp_file}" >/dev/null 2>&1; then
+      actual=$(busybox sha256sum "${tmp_file}" 2>/dev/null | awk '{print $1}')
+    fi
+    if [ -z "${actual}" ]; then
+      log Warning "无 sha256sum 可用，跳过 checksum 比对"
+    elif [ "${actual}" != "${BOX_EXPECTED_SHA256}" ]; then
+      log Error "下载校验失败: sha256 不匹配（期望 ${BOX_EXPECTED_SHA256}，实际 ${actual}）"
+      rm -f "${tmp_file}"; return 1
+    else
+      log Info "sha256 校验通过"
+    fi
+  fi
+
+  # 原子替换：同目录 rename；保留原文件权限（新文件默认 644，
+  # 可执行目标由调用方 chmod，bin 类在此直接补 755）。
+  if ! mv -f "${tmp_file}" "${file}"; then
+    log Error "下载文件替换失败: ${file}"
+    rm -f "${tmp_file}"; return 1
+  fi
+  case "${file}" in */bin/*) chmod 0755 "${file}" 2>/dev/null ;; esac
   log Info "下载成功"
-  rm -f "${file_bak}" 2>/dev/null
   return 0
 }
 
 # CN IPv4/IPv6 列表更新
 is_box_running() {
-  [ -f "${box_pid}" ] && kill -0 "$(<"${box_pid}" 2>/dev/null)" 2>/dev/null
+  box_core_alive
 }
 
 reload_cnip_set() {
@@ -338,7 +411,7 @@ reload() {
       ;;
     "xray"|"v2fly"|"hysteria")
       if [ -f "${box_pid}" ]; then
-        if kill -0 "$(<"${box_pid}" 2>/dev/null)"; then
+        if box_core_alive; then
           restart_box
         fi
       fi
@@ -640,7 +713,7 @@ upsubs() {
           if LOG_MASK_URL=mask upfile "${mihomo_config}" "${url}" "ClashMeta"; then
             log Info "${mihomo_config} 更新成功"
             if [ -f "${box_pid}" ]; then
-              kill -0 "$(<"${box_pid}" 2>/dev/null)" && \
+              box_core_alive && \
               $scripts_dir/box.service restart 2>/dev/null
             fi
             log Info "${bin_name} 订阅更新完成 → $(date)"
@@ -749,7 +822,7 @@ upsubs() {
           log Info "${update_file_name} 已保存"
           log Info "更新订阅于 $(date +"%F %R")"
           if [ -f "${box_pid}" ]; then
-            kill -0 "$(<"${box_pid}" 2>/dev/null)" && \
+            box_core_alive && \
             $scripts_dir/box.service restart 2>/dev/null
           fi
           return 0
@@ -928,7 +1001,17 @@ upkernel() {
       esac
       download_link="https://github.com/$(if [ "${core_to_update}" = "xray" ]; then echo "XTLS/Xray-core/releases"; else echo "v2fly/v2ray-core/releases"; fi)"
       log Debug "正在下载 ${download_link}/download/${latest_version}/${download_file}"
-      upfile "${box_dir}/${file_kernel}.zip" "${download_link}/download/${latest_version}/${download_file}" && xkernel "$core_to_update" "" "" "" "$file_kernel"
+      # 上游有 .dgst checksum（Xray/v2fly）：取 SHA256 比对（mcp33）；
+      # 取不到只警告不阻断（magic 校验仍在 upfile 内）。
+      local dgst_url="${download_link}/download/${latest_version}/${download_file}.dgst"
+      [ "${use_ghproxy}" = "true" ] && dgst_url="${url_ghproxy}/${dgst_url}"
+      BOX_EXPECTED_SHA256=$($rev1 "${dgst_url}" 2>/dev/null | sed -n 's/^[Ss][Hh][Aa]256=[[:space:]]*//p' | head -n 1 | tr -d ' \r')
+      case "${BOX_EXPECTED_SHA256}" in
+        [0-9a-fA-F][0-9a-fA-F]*) log Info "上游 sha256 已获取，下载后比对" ;;
+        *) BOX_EXPECTED_SHA256=""; log Warning "未获取到上游 .dgst sha256，仅做 magic 校验" ;;
+      esac
+      BOX_EXPECTED_SHA256="${BOX_EXPECTED_SHA256}" upfile "${box_dir}/${file_kernel}.zip" "${download_link}/download/${latest_version}/${download_file}" && xkernel "$core_to_update" "" "" "" "$file_kernel"
+      unset BOX_EXPECTED_SHA256
       ;;
     "hysteria")
       local arch
@@ -1186,7 +1269,7 @@ cgroup_blkio() {
   fi
 
   local PID=$(<"$pid_file" 2>/dev/null)
-  if [ -z "$PID" ] || ! kill -0 "$PID" >/dev/null 2>&1; then
+  if ! box_pid_alive "$PID" "${bin_path}" "/${bin_name}"; then
     log Warning "来自 ${pid_file} 的 PID $PID 无效或未运行"
     return 1
   fi
@@ -1272,7 +1355,7 @@ cgroup_memcg() {
 
   local PID
   PID=$(<"$pid_file" 2>/dev/null)
-  if [ -z "$PID" ] || ! kill -0 "$PID" >/dev/null 2>&1; then
+  if ! box_pid_alive "$PID" "${bin_path}" "/${bin_name}"; then
     log Warning "来自 ${pid_file} 的 PID $PID 无效或未运行"
     return 1
   fi
@@ -1341,7 +1424,7 @@ cgroup_cpuset() {
 
   local PID
   PID=$(<"${pid_file}" 2>/dev/null)
-  if [ -z "$PID" ] || ! kill -0 "$PID" >/dev/null; then
+  if ! box_pid_alive "$PID" "${bin_path}" "/${bin_name}"; then
     log Warning "来自 ${pid_file} 的 PID $PID 无效或未运行"
     return 1
   fi
@@ -1465,6 +1548,15 @@ bond1() {
   log Debug "rmnet_data* MTU: 9000"
 }
 
+# 全局锁（mcp33）：写/下载类串行化，check 只读不取锁。
+BOX_LOCK_CMD="$0 $*"
+case "$1" in
+  check) ;;
+  *)
+    box_lock_acquire || exit 1
+    ;;
+esac
+
 case "$1" in
   check)
     check
@@ -1492,7 +1584,7 @@ case "$1" in
     # 失败透传（mcp32）：upgeox/reload 失败不再被掩盖为成功。
     upsubs || exit 1
     upgeox || exit 1
-    if [ -f "${box_pid}" ] && kill -0 "$(<"${box_pid}" 2>/dev/null)"; then
+    if [ -f "${box_pid}" ] && box_core_alive; then
       reload || exit 1
     fi
     ;;
@@ -1502,7 +1594,7 @@ case "$1" in
     else
       upsubs || exit 1
     fi
-    if [ -f "${box_pid}" ] && kill -0 "$(<"${box_pid}" 2>/dev/null)"; then
+    if [ -f "${box_pid}" ] && box_core_alive; then
       reload || exit 1
     fi
     ;;

@@ -1,5 +1,7 @@
-#### Changelog 1.2.8-mcp32 - 02-01-2027
-- 防断网门控+假成功修复
+#### Changelog 1.2.8-mcp33 - 02-01-2027
+- 全局锁：service/tool/iptables 写入口统一 run/box.lock（mkdir 原子锁，owner 记 pid/token/命令/时间；持有者 pid 已死或 cmdline 非 box 脚本的残留锁自动回收，存活持有者超龄 30 分钟回收，等待默认 180 秒超时报错不死等）；disable/stop/kcron 清理类短等后强制回收，残留锁卡不住清理；嵌套调用（service 调 tool/iptables、tool 调 service restart）靠继承 token 重入不自锁死；status/check 只读不取锁。pid 校验：box_pid 存活判定统一查 cmdline 含核心 bin（防 pid 复用误判/误杀，含 force_stop、stop_cron、cgroup、net.inotify）
+- 下载校验：upfile 改临时文件下载（不再先移走原文件），连接 15 秒/总超时默认 300 秒，非空 + 文件头 magic 校验（gz/zip/xz/ELF 按目标类型，配置/订阅/geo 拒绝 HTML 错误页）后同目录原子替换；默认校验证书，仅 TLS 类失败回退 --insecure/--no-check-certificate 并警告（GitHub API 同）；Xray/v2fly 上游 .dgst 有 SHA256 时下载后比对，不匹配拒绝替换，取不到只警告
+- settings：customize 增量合并前报告旧 settings.ini 的重复键与未知键（新版无此键、合并将丢弃，不再静默丢弃）；service start/restart 时重复键警告（后者覆盖前者）；settings.ini 权限收紧 0600（customize 安装后 + start.sh 开机，含 githubtoken 明文；WebUI/MCP 以 root 读不受影响）
 
 #### Changelog 1.2.8-mcp32 - 02-01-2027
 - 防断网门控：box.iptables enable/renew 装捕获规则前硬检查核心 bin 存在可执行、pid 存活且 cmdline 匹配（防 pid 复用）、mihomo/sing-box controller 已监听（无 controller 的 xray/v2fly/hysteria 只查 bin/pid），带 10 秒重试等核心初始化；不满足中止装规则、清理已装捕获规则（redirect/tproxy 双栈，TUN bypass 链保留保 tailnet 豁免）、非零退出，避免核心没起来时 TPROXY 把流量导向死端口全机断网。disable 不门控，清理永远允许
