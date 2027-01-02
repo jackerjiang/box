@@ -3133,10 +3133,12 @@ case "$1" in
   enable|renew)
     box_lock_acquire || exit 1
     trap box_lock_release EXIT
+    trap 'box_lock_release; exit 130' INT TERM
     ;;
   disable)
     box_lock_acquire_force || exit 1
     trap box_lock_release EXIT
+    trap 'box_lock_release; exit 130' INT TERM
     ;;
 esac
 

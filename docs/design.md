@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp35（versionCode 2027010208）。
+> 状态截至 1.2.8-mcp36（versionCode 2027010209）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -36,7 +36,7 @@
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp35.zip`（多内核 + 防断网门控/假成功修复 + 全局锁/下载校验/settings 报告与 0600 + NAT DNS 链拆分/失败日志带 stderr + pid 判断统一；mcp28 只-mihomo 与 mcp29 改名 Mihomo for Root 已撤销，mcp30/mcp31 为恢复版）：
+- 当前包 `box-1.2.8-mcp36.zip`（多内核 + 防断网门控/假成功修复 + 全局锁/下载校验/settings 报告与 0600 + NAT DNS 链拆分/失败日志带 stderr + pid 判断统一 + 锁死锁修复（祖先重入/开机清理残留锁）；mcp28 只-mihomo 与 mcp29 改名 Mihomo for Root 已撤销，mcp30/mcp31 为恢复版）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -378,7 +378,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp35）
+## 10. 演进记录（mcp1–mcp36）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -419,11 +419,12 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp30 | 37 | 撤销改名恢复 Box（mcp28 状态） | 已被 mcp31 取代 |
 | mcp31 | 37 | 撤销只-mihomo，恢复多内核 mcp27 代码 | 以交付消息为准 |
 | mcp32 | 37 | 防断网门控（装捕获规则前查 bin/pid cmdline/controller，失败中止+清捕获规则、保留 TUN bypass、非零退出；disable 不门控）+ 假成功修复（reload 查 HTTP 码、geox/subs 退出码透传、iptables 规则失败计数汇总非零退出） | 以交付消息为准 |
-| mcp35 | 37 | pid 判断统一：全仓 pid 文件+cmdline 校验（box_core_pid/box_find_pids 等），清除 pidof/pgrep/pkill/killall 按名判断，Go corePid() 同口径，stop 强杀复查 | 以交付消息为准（当前） |
+| mcp35 | 37 | pid 判断统一：全仓 pid 文件+cmdline 校验（box_core_pid/box_find_pids 等），清除 pidof/pgrep/pkill/killall 按名判断，Go corePid() 同口径，stop 强杀复查 | 以交付消息为准 |
+| mcp36 | 37 | 锁死锁修复：持有者为自身祖先时重入放行（token 丢失兜底）、开机清理残留锁、锁建于开机前判残留、INT/TERM 释放锁 | 以交付消息为准（当前） |
 | mcp34 | 37 | NAT DNS 链拆分（PREROUTING 用无 owner 的 `<base>_PRE` 链、OUTPUT 用含 owner 的 `<base>` 链，修热点转发 DNS 跳转被内核拒；disable 同步清理）+ ensure_* 失败日志带 stderr | 以交付消息为准（当前） |
 | mcp33 | 37 | 全局锁 run/box.lock（mkdir 原子锁+owner pid/token、残留/超龄回收、清理类强制回收、嵌套 token 重入）+ pid cmdline 校验 + 下载校验（超时/临时文件/magic/原子替换、默认验 TLS 失败回退警告、Xray/v2fly .dgst sha256 比对）+ settings 未知/重复键报告与 0600 | 以交付消息为准 |
 
-mcp1–mcp11、mcp28、mcp29 包均已被后续版本取代，不要再刷。只认当前 mcp35
+mcp1–mcp11、mcp28、mcp29 包均已被后续版本取代，不要再刷。只认当前 mcp36
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态

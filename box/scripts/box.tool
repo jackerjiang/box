@@ -68,6 +68,7 @@ divider() {
   [ -n "$box_log" ] && log Info "----------------------------------------" >/dev/null
 }
 trap 'divider; box_lock_release' EXIT
+trap 'divider; box_lock_release; exit 130' INT TERM
 log Info "执行命令: $0 $@"
 
 # 更新文件

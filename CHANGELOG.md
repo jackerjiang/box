@@ -1,5 +1,5 @@
-#### Changelog 1.2.8-mcp35 - 02-01-2027
-- pid判断统一
+#### Changelog 1.2.8-mcp36 - 02-01-2027
+- 修全局锁死锁（真机重启后服务起不来，提示等待全局锁释放、持有者 box.service stop）：嵌套调用靠继承 BOX_LOCK_TOKEN 重入，但 token 在 inotifyd/管理器 su 等入口可能不传递，子进程等祖先释放锁而死锁；重启残留锁目录还在，refresh 的 stop 与随后的 start 连环等待。现三重兜底——持有者为自身或祖先进程时沿 ppid 链识别并重入放行（认领 token，释放仍由祖先负责）；start.sh 开机早期直接清理残留锁（此时无合法持有者）；锁创建时间早于本次开机时间（/proc/stat btime）判残留回收，pid 复用骗不过。service/tool/iptables 另加 INT/TERM trap 释放锁后退出，被杀不再留锁
 
 #### Changelog 1.2.8-mcp35 - 02-01-2027
 - pid 判断统一：全仓进程存活/状态判断统一走 pid 文件 + cmdline 校验（settings.ini 新增 box_core_pid/box_find_pids/box_stray_core_pids/box_any_core_alive/box_kill_stray_cores），清除 pidof/pgrep/pkill/killall 按进程名判断残留——service status/box_bin_status（含运行时间按 pid 查）、start_box 残留核心检测、stop_box/force_stop/box_bin_alive 只杀 cmdline 路径匹配的本模块核心（同名无关进程不再误杀）、stop_cron/box_run_crontab 只认 cmdline 含 crond -c <box_run>、box.tool restart_box、box.iptables bin_alive/probe_user_group/core_ready 门控、start.sh enable_iptables/start_inotifyd（cmdline 含 box.inotify/net.inotify）；MCP get_health core_process/get_overview core_running/get_core_memory/coreRunning 改 corePid() 校验 cmdline 含核心 bin（pid 复用不再报运行中）；MCP/Tailscale stop 强杀前复查仍是自身进程，防 pid 退出被复用误杀

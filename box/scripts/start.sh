@@ -71,6 +71,9 @@ start_inotifyd() {
 mkdir -p /data/adb/box/run/ /data/adb/box/run/state/ >/dev/null 2>&1 || true
 # settings.ini 含明文 token，存量安装开机收紧 0600（mcp33）
 chmod 600 /data/adb/box/settings.ini 2>/dev/null
+# 开机清理残留全局锁（mcp36）：重启后锁目录还在会让 stop/start
+# 连环等待释放、服务起不来；此时无合法持有者，直接删。
+box_lock_cleanup_boot 2>/dev/null || rm -rf /data/adb/box/run/box.lock 2>/dev/null
 # Tailscale 独立于核心启停（同 MCP）：先于 MCP 启动，保证 MCP 经 tailnet 可达。
 # 受 settings.ini 的 tailscale_enable 控制，默认关闭。
 if [ -x "${moddir}/tailscale/box.tailscale" ]; then
