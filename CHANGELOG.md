@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp35 - 02-01-2027
+- pid判断统一
+
+#### Changelog 1.2.8-mcp35 - 02-01-2027
 - pid 判断统一：全仓进程存活/状态判断统一走 pid 文件 + cmdline 校验（settings.ini 新增 box_core_pid/box_find_pids/box_stray_core_pids/box_any_core_alive/box_kill_stray_cores），清除 pidof/pgrep/pkill/killall 按进程名判断残留——service status/box_bin_status（含运行时间按 pid 查）、start_box 残留核心检测、stop_box/force_stop/box_bin_alive 只杀 cmdline 路径匹配的本模块核心（同名无关进程不再误杀）、stop_cron/box_run_crontab 只认 cmdline 含 crond -c <box_run>、box.tool restart_box、box.iptables bin_alive/probe_user_group/core_ready 门控、start.sh enable_iptables/start_inotifyd（cmdline 含 box.inotify/net.inotify）；MCP get_health core_process/get_overview core_running/get_core_memory/coreRunning 改 corePid() 校验 cmdline 含核心 bin（pid 复用不再报运行中）；MCP/Tailscale stop 强杀前复查仍是自身进程，防 pid 退出被复用误杀
 
 #### Changelog 1.2.8-mcp34 - 02-01-2027
