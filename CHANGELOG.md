@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp30 - 02-01-2027
+- 撤销改名，恢复 Box（mcp28 状态）
+
+#### Changelog 1.2.8-mcp30 - 02-01-2027
 - 撤销 mcp29 全改名（Mihomo for Root），恢复 Box：模块 ID box_for_root、目录 /data/adb/box、仓库 jackerjiang/box，代码回到 mcp28 状态
 
 #### Changelog 1.2.8-mcp28 - 02-01-2027
