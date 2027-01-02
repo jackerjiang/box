@@ -21,8 +21,8 @@ wait_for_data_ready() {
 
 refresh_box() {
   if [ -f "/data/adb/box/run/box.pid" ]; then
-    "${scripts_dir}/box.service" stop > "/dev/null" 2>&1
-    "${scripts_dir}/box.iptables" disable > "/dev/null" 2>&1
+    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.service" stop > "/dev/null" 2>&1
+    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.iptables" disable > "/dev/null" 2>&1
   fi
 }
 
@@ -37,7 +37,7 @@ start_service() {
   fi
   
   if [ ! -f "${moddir}/disable" ]; then
-    "${scripts_dir}/box.service" start > "/dev/null" 2>&1
+    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.service" start > "/dev/null" 2>&1
   fi
 }
 
@@ -45,7 +45,7 @@ enable_iptables() {
   # pid 文件+cmdline 校验（settings.ini 的 box_any_core_alive），
   # 不按进程名猜；settings 未加载时回退 pid 文件存在性由门控兜底
   if box_any_core_alive 2>/dev/null; then
-    "${scripts_dir}/box.iptables" enable > "/dev/null" 2>&1
+    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.iptables" enable > "/dev/null" 2>&1
   fi
 }
 

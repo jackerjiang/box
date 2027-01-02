@@ -21,11 +21,11 @@ write_inotify_error() {
 service_control() {
   if [ "${monitor_file}" = "disable" ]; then
     if [ "${events}" = "d" ]; then
-      "${service_path}" start > "${run_path}/inotify.log" 2>&1 &&
-      "${iptables_path}" enable >> "${run_path}/inotify.log" 2>&1
+      BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${service_path}" start > "${run_path}/inotify.log" 2>&1 &&
+      BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${iptables_path}" enable >> "${run_path}/inotify.log" 2>&1
     elif [ "${events}" = "n" ]; then
-      "${iptables_path}" disable >> "${run_path}/inotify.log" 2>&1 &&
-      "${service_path}" stop >> "${run_path}/inotify.log" 2>&1
+      BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${iptables_path}" disable >> "${run_path}/inotify.log" 2>&1 &&
+      BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${service_path}" stop >> "${run_path}/inotify.log" 2>&1
     fi
   fi
 }

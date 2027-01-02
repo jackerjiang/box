@@ -311,13 +311,13 @@ restart_box() {
     return 1
   fi
   
-  "${scripts_dir}/box.service" restart "$core_to_restart"
+  BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.service" restart "$core_to_restart"
   
   if box_core_alive || [ -n "$(box_stray_core_pids "$core_to_restart")" ]; then
     log Info "$core_to_restart 重启完成 [$(date +"%F %R")]"
   else
     log Error "重启 $core_to_restart 失败."
-    "${scripts_dir}/box.iptables" disable >/dev/null 2>&1
+    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.iptables" disable >/dev/null 2>&1
   fi
 }
 
@@ -551,7 +551,7 @@ update_mihomo_providers() {
   if ! command -v yq &>/dev/null; then
     if [ ! -e "${box_dir}/bin/yq" ]; then
       log Debug "yq 文件未找到, 开始从 GitHub 下载"
-      ${scripts_dir}/box.tool upyq
+      BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" ${scripts_dir}/box.tool upyq
     fi
     yq="${box_dir}/bin/yq"
   fi
@@ -669,7 +669,7 @@ upsubs() {
   if ! command -v yq &>/dev/null; then
     if [ ! -e "${box_dir}/bin/yq" ]; then
       log Debug "yq 文件未找到, 开始从 GitHub 下载"
-      ${scripts_dir}/box.tool upyq
+      BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" ${scripts_dir}/box.tool upyq
     fi
     yq="${box_dir}/bin/yq"
   fi
@@ -712,7 +712,7 @@ upsubs() {
             log Info "${mihomo_config} 更新成功"
             if [ -f "${box_pid}" ]; then
               box_core_alive && \
-              $scripts_dir/box.service restart 2>/dev/null
+              BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" $scripts_dir/box.service restart 2>/dev/null
             fi
             log Info "${bin_name} 订阅更新完成 → $(date)"
             exit 0
@@ -821,7 +821,7 @@ upsubs() {
           log Info "更新订阅于 $(date +"%F %R")"
           if [ -f "${box_pid}" ]; then
             box_core_alive && \
-            $scripts_dir/box.service restart 2>/dev/null
+            BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" $scripts_dir/box.service restart 2>/dev/null
           fi
           return 0
         else

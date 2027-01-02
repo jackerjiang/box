@@ -1,5 +1,5 @@
-#### Changelog 1.2.8-mcp36 - 02-01-2027
-- 修全局锁自死锁
+#### Changelog 1.2.8-mcp37 - 02-01-2027
+- 全局锁自锁再修（mcp36 真机仍慢：box.service start 持锁、子进程等释放，祖先判定未生效）：重入判据扩为四层——token 一致、持有者为祖先、同进程组（owner 新增记录 pgid/sid，等待者 pgid 相同即重入，覆盖 su/管理器整棵进程树）、嵌套调用点显式传 token（service/tool/backup/inotify/start.sh 全部嵌套调用加 BOX_LOCK_TOKEN= 前缀，env 穿透 setsid/双 fork 脱离父链）；等待循环每轮复查可重入（owner 文件未写完时首次判不了不再等满超时）；/proc stat 字段解析改逐字段剥离（弃 set -- 切分，mksh 兼容）；stale 判定修序（owner 未写完的 5 秒宽限在 pid 空判残留之前，防并发误抢刚建的锁）；MCP 侧每脚本独立进程组（Setpgid），并发写工具不因同组误重入
 
 #### Changelog 1.2.8-mcp36 - 02-01-2027
 - 修全局锁死锁（真机重启后服务起不来，提示等待全局锁释放、持有者 box.service stop）：嵌套调用靠继承 BOX_LOCK_TOKEN 重入，但 token 在 inotifyd/管理器 su 等入口可能不传递，子进程等祖先释放锁而死锁；重启残留锁目录还在，refresh 的 stop 与随后的 start 连环等待。现三重兜底——持有者为自身或祖先进程时沿 ppid 链识别并重入放行（认领 token，释放仍由祖先负责）；start.sh 开机早期直接清理残留锁（此时无合法持有者）；锁创建时间早于本次开机时间（/proc/stat btime）判残留回收，pid 复用骗不过。service/tool/iptables 另加 INT/TERM trap 释放锁后退出，被杀不再留锁

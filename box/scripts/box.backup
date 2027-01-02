@@ -132,7 +132,7 @@ do_import() {
     return 0
   fi
   echo "正在重启核心、MCP 与 Tailscale…"
-  [ -x "${box_dir}/scripts/box.service" ] && "${box_dir}/scripts/box.service" restart >/dev/null 2>&1
+  [ -x "${box_dir}/scripts/box.service" ] && BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${box_dir}/scripts/box.service" restart >/dev/null 2>&1
   [ -x "${moddir}/mcp/box.mcp" ] && "${moddir}/mcp/box.mcp" restart >/dev/null 2>&1
   [ -x "${moddir}/tailscale/box.tailscale" ] && "${moddir}/tailscale/box.tailscale" restart >/dev/null 2>&1
   echo "完成。如服务未起来，手动执行 box.service/box.mcp/box.tailscale restart。"

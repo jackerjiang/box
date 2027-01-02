@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -17,6 +18,10 @@ type commandRunner func(ctx context.Context, path string, args ...string) (strin
 
 func (s *Server) defaultRunner(ctx context.Context, path string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
+	// Own process group per script (mcp37): the shell global lock
+	// treats same-pgid as nested reentry, so concurrent MCP write
+	// tools must not share the daemon's pgid or they'd bypass it.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Dir = s.paths.BoxDir
 	cmd.Env = []string{
 		"PATH=/data/adb/magisk:/data/adb/ksu/bin:/data/adb/ap/bin:/system/bin:/usr/bin:/bin",
