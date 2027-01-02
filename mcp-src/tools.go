@@ -64,7 +64,7 @@ func (s *Server) tools() []toolDef {
 	return []toolDef{
 		{
 			Name:        "get_overview",
-			Description: "Box for Root 总览: 模块版本、当前内核/网络模式/代理模式、核心是否运行、MCP 写权限状态、controller 版本(可达时)。",
+			Description: "Mihomo for Root 总览: 模块版本、当前内核/网络模式/代理模式、核心是否运行、MCP 写权限状态、controller 版本(可达时)。",
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolGetOverview,
 		},
@@ -146,7 +146,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "get_config_file",
-			Description: "读取整份配置文件原文: target=core(mihomo 配置, 按 settings.ini 解析实际路径; bin_name 非 mihomo 时拒绝, 只支持 mihomo)|settings(settings.ini)。默认 redact=true: secret/password/uuid/token 与订阅 URL 凭据替换为 __BOX_REDACTED_n__ 占位符, 编辑回传时保留占位符即可, 服务端恢复原值。redact=false 返回原文并记审计(需配置写权限)。上限 2MiB。" + rawReadNote,
+			Description: "读取整份配置文件原文: target=core(mihomo 配置, 按 settings.ini 解析实际路径; bin_name 非 mihomo 时拒绝, 只支持 mihomo)|settings(settings.ini)。默认 redact=true: secret/password/uuid/token 与订阅 URL 凭据替换为 __MIHOMO_REDACTED_n__ 占位符, 编辑回传时保留占位符即可, 服务端恢复原值。redact=false 返回原文并记审计(需配置写权限)。上限 2MiB。" + rawReadNote,
 			InputSchema: schema(map[string]any{
 				"target": strProp("core | settings, 默认 core"),
 				"redact": boolProp("默认 true; false 返回未脱敏原文(记审计)"),
@@ -229,7 +229,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "check_config",
-			Description: "校验当前 mihomo 配置是否合法(box.tool check)。bin_name 非 mihomo 时拒绝(只支持 mihomo)。",
+			Description: "校验当前 mihomo 配置是否合法(mihomo.tool check)。bin_name 非 mihomo 时拒绝(只支持 mihomo)。",
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolCheckConfig,
 		},
@@ -299,49 +299,49 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "update_subscription",
-			Description: "更新订阅(box.tool subs, 最长约 180 秒): 下载订阅, 核心运行时随后 reload。副作用: auto_modify_config=true 时重写核心配置 proxy-providers 段; renew=true 时整份替换 mihomo 配置并重启核心。settings.ini update_subscription=false 或 bin_name 非 mihomo(只支持 mihomo)时直接拒绝不执行。运维级写权限(config_write=false 时仍可用)。" + writeNote,
+			Description: "更新订阅(mihomo.tool subs, 最长约 180 秒): 下载订阅, 核心运行时随后 reload。副作用: auto_modify_config=true 时重写核心配置 proxy-providers 段; renew=true 时整份替换 mihomo 配置并重启核心。settings.ini update_subscription=false 或 bin_name 非 mihomo(只支持 mihomo)时直接拒绝不执行。运维级写权限(config_write=false 时仍可用)。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolUpdateSubscription,
 		},
 		{
 			Name:        "update_geo",
-			Description: "更新 GeoIP/GeoSite 数据(box.tool geox, 最长约 180 秒): 下载 mihomo 的 geo 数据文件, 核心运行时随后 reload(不重启)。不含订阅更新(geosub 合并命令未包装)。settings.ini update_geo=false 或 bin_name 非 mihomo 时直接拒绝不执行。运维级写权限(config_write=false 时仍可用)。" + writeNote,
+			Description: "更新 GeoIP/GeoSite 数据(mihomo.tool geox, 最长约 180 秒): 下载 mihomo 的 geo 数据文件, 核心运行时随后 reload(不重启)。不含订阅更新(geosub 合并命令未包装)。settings.ini update_geo=false 或 bin_name 非 mihomo 时直接拒绝不执行。运维级写权限(config_write=false 时仍可用)。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolUpdateGeo,
 		},
 		{
 			Name:        "update_cnip",
-			Description: "更新 CN IP 列表(box.tool upcnip, 最长约 120 秒): 按 settings 启用的族下载列表, 核心运行且 bypass_cn_ip=true 时重写入 cnip/cnip6 ipset; 不 reload/重启核心。未启用 CN 分流时为无操作成功。运维级写权限(config_write=false 时仍可用)。" + writeNote,
+			Description: "更新 CN IP 列表(mihomo.tool upcnip, 最长约 120 秒): 按 settings 启用的族下载列表, 核心运行且 bypass_cn_ip=true 时重写入 cnip/cnip6 ipset; 不 reload/重启核心。未启用 CN 分流时为无操作成功。运维级写权限(config_write=false 时仍可用)。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolUpdateCNIP,
 		},
 		{
 			Name:        "restart_core",
-			Description: "重启 mihomo 内核并重建透明代理规则(box.service restart)。bin_name 非 mihomo 时拒绝(只支持 mihomo)。" + writeNote,
+			Description: "重启 mihomo 内核并重建透明代理规则(mihomo.service restart)。bin_name 非 mihomo 时拒绝(只支持 mihomo)。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolRestartCore,
 		},
 		{
-			Name:        "start_box",
-			Description: "启动 Box(mihomo 核心 + 透明代理规则)。bin_name 非 mihomo 时拒绝(只支持 mihomo)。" + writeNote,
+			Name:        "start_mihomo",
+			Description: "启动 Mihomo(mihomo 核心 + 透明代理规则)。bin_name 非 mihomo 时拒绝(只支持 mihomo)。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
-			Run:         s.toolStartBox,
+			Run:         s.toolStartMihomo,
 		},
 		{
 			Name:        "restart_tailscale",
-			Description: "重启内置 Tailscale (/data/adb/modules/box_for_root/tailscale/box.tailscale restart, 含 Android 路由规则修正)。tailscale_enable=false 时仅返回未启用说明。" + writeNote,
+			Description: "重启内置 Tailscale (/data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale restart, 含 Android 路由规则修正)。tailscale_enable=false 时仅返回未启用说明。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolRestartTailscale,
 		},
 		{
 			Name:        "update_config_file",
-			Description: "整份写入配置文件(target=core|settings)。content 中的 __BOX_REDACTED_n__ 占位符由服务端从当前文件恢复原值, 未知占位符拒绝写入。写入前用内核二进制校验(可用时)、自动备份旧文件、原子替换; expected_sha256 传 get_config_file 返回的 sha256 可防误覆盖(文件已变则在校验/备份前拒绝并返回当前 sha256); dry_run=true 只做占位符恢复+校验+脱敏 diff, 不写不备份不 reload; reload=true 时重启核心并检查进程与 controller /version(写入前 controller 已坏时不因此回滚), 不健康自动回滚备份并再重启。审计只记哈希不记内容。" + updateConfigNote,
+			Description: "整份写入配置文件(target=core|settings)。content 中的 __MIHOMO_REDACTED_n__ 占位符由服务端从当前文件恢复原值, 未知占位符拒绝写入。写入前用内核二进制校验(可用时)、自动备份旧文件、原子替换; expected_sha256 传 get_config_file 返回的 sha256 可防误覆盖(文件已变则在校验/备份前拒绝并返回当前 sha256); dry_run=true 只做占位符恢复+校验+脱敏 diff, 不写不备份不 reload; reload=true 时重启核心并检查进程与 controller /version(写入前 controller 已坏时不因此回滚), 不健康自动回滚备份并再重启。审计只记哈希不记内容。" + updateConfigNote,
 			Write:       true,
 			ConfigWrite: true,
 			InputSchema: schema(map[string]any{
@@ -365,11 +365,11 @@ func (s *Server) tools() []toolDef {
 			Run: s.toolRestoreConfigBackup,
 		},
 		{
-			Name:        "stop_box",
-			Description: "停止 Box(透明代理规则 + 核心)。MCP 服务本身不受影响, 可再用 start_box 恢复。" + writeNote,
+			Name:        "stop_mihomo",
+			Description: "停止 Mihomo(透明代理规则 + 核心)。MCP 服务本身不受影响, 可再用 start_mihomo 恢复。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
-			Run:         s.toolStopBox,
+			Run:         s.toolStopMihomo,
 		},
 	}
 }
@@ -421,7 +421,7 @@ func (s *Server) requireMihomoCore() (*Settings, error) {
 	}
 	bin := st.get("bin_name", "mihomo")
 	if err := requireMihomoBin(bin); err != nil {
-		return nil, fmt.Errorf("%w; 可用 get_logs/get_overview/get_settings/stop_box, 或改 settings.ini 的 bin_name", err)
+		return nil, fmt.Errorf("%w; 可用 get_logs/get_overview/get_settings/stop_mihomo, 或改 settings.ini 的 bin_name", err)
 	}
 	return st, nil
 }
@@ -472,13 +472,13 @@ func (s *Server) toolGetOverview(ctx context.Context, _ map[string]any) (any, er
 			}
 		}
 	}
-	if pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "box.pid")); err == nil {
+	if pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "mihomo.pid")); err == nil {
 		if pid, err := strconv.Atoi(strings.TrimSpace(string(pidData))); err == nil && pid > 0 {
 			out["core_pid"] = pid
 			if _, err := os.Stat(fmt.Sprintf("/proc/%d", pid)); err == nil {
 				out["core_running"] = true
 			}
-			if fi, err := os.Stat(filepath.Join(s.paths.runDir(), "box.pid")); err == nil {
+			if fi, err := os.Stat(filepath.Join(s.paths.runDir(), "mihomo.pid")); err == nil {
 				out["core_uptime_seconds"] = int(time.Since(fi.ModTime()).Seconds())
 			}
 		}
@@ -859,7 +859,7 @@ func (s *Server) toolCheckConfig(ctx context.Context, _ map[string]any) (any, er
 	if _, err := s.requireMihomoCore(); err != nil {
 		return nil, err
 	}
-	out, err := s.runScript(ctx, 60*time.Second, "box.tool", "check")
+	out, err := s.runScript(ctx, 60*time.Second, "mihomo.tool", "check")
 	if err != nil {
 		return map[string]any{"ok": false, "output": out}, err
 	}
@@ -947,34 +947,34 @@ func (s *Server) toolRestartCore(ctx context.Context, _ map[string]any) (any, er
 	if _, err := s.requireMihomoCore(); err != nil {
 		return nil, err
 	}
-	out, err := s.runScript(ctx, 120*time.Second, "box.service", "restart")
+	out, err := s.runScript(ctx, 120*time.Second, "mihomo.service", "restart")
 	if err != nil {
 		return map[string]any{"ok": false, "output": out}, err
 	}
 	return map[string]any{"ok": true, "output": out}, nil
 }
 
-func (s *Server) toolStartBox(ctx context.Context, _ map[string]any) (any, error) {
+func (s *Server) toolStartMihomo(ctx context.Context, _ map[string]any) (any, error) {
 	if _, err := s.requireMihomoCore(); err != nil {
 		return nil, err
 	}
-	out1, err := s.runScript(ctx, 120*time.Second, "box.service", "start")
+	out1, err := s.runScript(ctx, 120*time.Second, "mihomo.service", "start")
 	if err != nil {
 		return map[string]any{"ok": false, "output": out1}, err
 	}
-	out2, err := s.runScript(ctx, 120*time.Second, "box.iptables", "enable")
+	out2, err := s.runScript(ctx, 120*time.Second, "mihomo.iptables", "enable")
 	if err != nil {
 		return map[string]any{"ok": false, "output": out1 + out2}, err
 	}
 	return map[string]any{"ok": true, "output": out1 + out2}, nil
 }
 
-func (s *Server) toolStopBox(ctx context.Context, _ map[string]any) (any, error) {
-	out1, err := s.runScript(ctx, 120*time.Second, "box.iptables", "disable")
+func (s *Server) toolStopMihomo(ctx context.Context, _ map[string]any) (any, error) {
+	out1, err := s.runScript(ctx, 120*time.Second, "mihomo.iptables", "disable")
 	if err != nil {
 		return map[string]any{"ok": false, "output": out1}, err
 	}
-	out2, err := s.runScript(ctx, 120*time.Second, "box.service", "stop")
+	out2, err := s.runScript(ctx, 120*time.Second, "mihomo.service", "stop")
 	if err != nil {
 		return map[string]any{"ok": false, "output": out1 + out2}, err
 	}

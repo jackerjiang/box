@@ -19,7 +19,7 @@ import (
 // controllerClient talks to the mihomo Clash-compatible API,
 // authenticating with the config/lockdown secret if present. The target
 // is re-derived on every call (resolve), so controller port/secret or
-// config-file changes take effect without restarting box-mcp.
+// config-file changes take effect without restarting mihomo-mcp.
 type controllerClient struct {
 	resolve func() controllerTarget
 	http    *http.Client
@@ -36,7 +36,7 @@ func newControllerClient(resolve func() controllerTarget) *controllerClient {
 		ResponseHeaderTimeout: 5 * time.Second,
 		IdleConnTimeout:       30 * time.Second,
 		// The controller is on this device: never route it through
-		// http_proxy/https_proxy from the environment. box-mcp may be
+		// http_proxy/https_proxy from the environment. mihomo-mcp may be
 		// (re)started from a shell where the user exported a proxy
 		// (e.g. the tailscaled login workaround), and Go's default
 		// ProxyFromEnvironment would then send controller requests to
@@ -62,7 +62,7 @@ func (c *controllerClient) target() controllerTarget {
 // configured controller host is a specific non-loopback IP (a LAN
 // address the panel uses), loopback on the same port goes first:
 // dialing the device's own LAN IP from on-device can be captured by
-// Box's tproxy BOX_LOCAL chain and hang, while 127.0.0.1 bypasses it.
+// Mihomo's tproxy MIHOMO_LOCAL chain and hang, while 127.0.0.1 bypasses it.
 // If the controller is bound only to that LAN IP, loopback refuses
 // fast and the configured address is tried next.
 func candidateBaseURLs(baseURL string) []string {

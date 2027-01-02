@@ -1,21 +1,20 @@
-# Box for Root MCP + Tailscale 设计文档（活文档）
+# Mihomo for Root MCP + Tailscale 设计文档（活文档）
 
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp28（versionCode 2027010201）。mihomo 专用：
+> 状态截至 1.2.8-mcp29（versionCode 2027010202）。mcp29 全改名 Mihomo for Root：模块 ID mihomo_for_root、工作目录 /data/adb/mihomo、脚本 mihomo.*、仓库 jackerjiang/mihomo-for-root；customize.sh 检测旧 /data/adb/box 自动迁移用户数据（旧目录保留作备份，提示卸载旧模块 box_for_root）；mihomo 专用：
 > mcp28 起已移除 sing-box / xray / v2fly / hysteria / v2ray 支持，
 > `bin_name` 非 `mihomo` 的旧配置会报错。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
 
-- 上游仓库：`boxproxy/box`（不是 taamarin/box_for_magisk，两者模块 ID
-  同为 `box_for_root`、同用 `/data/adb/box`，不能共存，装一个替换另一个）。
+- 上游仓库：`boxproxy/box`（不是 taamarin/box_for_magisk，上游与 taamarin 版模块 ID 同为 `box_for_root`、同用 `/data/adb/box`；本 fork mcp29 起改 ID `mihomo_for_root` 与目录 `/data/adb/mihomo`，与上游版可共存但不应同时启用）。
 - 基线：master `ab94b42`，上游正式版 1.2.8（versionCode 20260613），
   GPL-3.0。核心固定 mihomo（mcp28 起只保留 mihomo），默认网络模式 tun，另支持 tproxy/redirect 等。
 - 本 fork 在此基线上增加 MCP Server 与系统级 Tailscale。用户
-  2026-12-29 决定推自己的 GitHub fork `jackerjiang/box` 自维护
+  2026-12-29 决定推自己的 GitHub fork `jackerjiang/mihomo-for-root` 自维护
   （不提上游 PR）；发布准备已做（updateJson/update.json 指向
   fork、release.yml 仓库地址动态化、mrs fixture base64 内嵌、
   README fork 说明）；已推送并发布首个 Release 1.2.8-mcp12。
@@ -32,23 +31,23 @@
   不自动 merge。WebUI：webroot/index.html 落地页经 KernelSU/APatch
   ksu.exec 桥读状态（回调参数是全局函数名字符串，mcp16 修复此前传函数对象永不回调；8 秒超时 reject；token 只在 shell 内脱敏为前4…后4，完整值
   不进页面）、开关四项 settings 键（MCP/Tailscale/运维写/配置写）并重启对应服务（confirm 先行；mcp18 起 iOS 分组列表风、连接信息区可复制含完整令牌的客户端配置，令牌不显示在页面；mcp19 起顶部 segmented 四视图 状态/日志/节点/健康——日志 tail 200 行 shell 脱敏、节点 JS 解析 status --json 且 Self 置顶、健康页 shell 采集 + JS 按 get_health 口径判定；mcp20 起节点页与状态页 Self 设备名优先 DNSName 第一段、无则回退 HostName，后台改名即时反映）；
-  box.tool webroot() 只注入核心面板地址占位行，不再覆盖页面；
+  mihomo.tool webroot() 只注入核心面板地址占位行，不再覆盖页面；
   Magisk 无 WebUI、页面无桥时静态说明。
 - 上一已交付包：`box-1.2.8-mcp11.zip`（规则类型归一化），真机
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp28.zip`（只保留 mihomo、移除其他内核；diagnose_domain 复用 match_rule 求值；备份迁移导出/导入；TUN 设备名按 mihomo 配置解析/接口探测；经 MCP 恢复配置写权限；settings 权限热重读；WebUI 四视图）：
+- 当前包 `mihomo-for-root-1.2.8-mcp29.zip`（全改名 Mihomo for Root 含 ID/目录/脚本/仓库，旧目录自动迁移；只保留 mihomo、移除其他内核；diagnose_domain 复用 match_rule 求值；备份迁移导出/导入；TUN 设备名按 mihomo 配置解析/接口探测；经 MCP 恢复配置写权限；settings 权限热重读；WebUI 四视图）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
 ## 2. 架构
 
 ```
-AI 客户端 ──Tailscale/WireGuard──▶ box-mcp (Go arm64, root, :9979/mcp)
+AI 客户端 ──Tailscale/WireGuard──▶ mihomo-mcp (Go arm64, root, :9979/mcp)
                                       │ 白名单工具，固定 argv
                                       ├─▶ 核心 controller (127.0.0.1, secret)
-                                      ├─▶ box.service / box.tool 固定命令
+                                      ├─▶ mihomo.service / mihomo.tool 固定命令
                                       ├─▶ 配置文件（脱敏读/校验写/备份）
                                       └─▶ tailscale CLI (本地 socket)
 tailscaled (root, tailscale0) ── 独立 tun，作为一台设备加入 tailnet
@@ -57,7 +56,7 @@ tailscaled (root, tailscale0) ── 独立 tun，作为一台设备加入 tailn
 
 - MCP 是 `mcp-src/` 中的 Go 程序（唯一第三方依赖为
   klauspost/compress 的 zstd 解压，mcp10 引入），交叉编译为
-  arm64 静态二进制 `mcp/box-mcp`。协议为 Streamable HTTP
+  arm64 静态二进制 `mcp/mihomo-mcp`。协议为 Streamable HTTP
   `POST /mcp`，无状态，支持 initialize 版本协商
   （2025-06-18 / 2025-03-26，未知版本回退）、ping、tools/list、
   tools/call；`GET /mcp` 返回 405，拒绝带 Origin 的请求。
@@ -66,8 +65,8 @@ tailscaled (root, tailscale0) ── 独立 tun，作为一台设备加入 tailn
   `start.sh` 在 manual 模式提前退出之前先启动两者。
   代价是「禁用模块」停不掉它们，彻底关闭要改 settings 并重启，
   或执行各自的 stop 命令（文档已明示）。
-- 生命周期脚本：`mcp/box.mcp {start|stop|restart|status|token}`、
-  `tailscale/box.tailscale {start|stop|restart|status|fix-rules|login-url}`，
+- 生命周期脚本：`mcp/mihomo.mcp {start|stop|restart|status|token}`、
+  `tailscale/mihomo.tailscale {start|stop|restart|status|fix-rules|login-url}`，
   均不在 PATH 中，用户可见提示一律用完整安装路径。
 - 版本号构建时由 module.prop 经 `-ldflags -X` 注入
   healthz / serverInfo / get_overview / `-version`，build.sh 校验
@@ -82,15 +81,15 @@ tailscaled (root, tailscale0) ── 独立 tun，作为一台设备加入 tailn
   （默认 `100.64.0.0/10 fd7a:115c:a1e0::/48 127.0.0.0/8 ::1/128`）。
   `/healthz` 同样需要鉴权。传输为明文 HTTP，靠 Tailscale 隧道加密；
   不要把白名单放宽到局域网/公网后仍用明文。
-- **密钥分离**：MCP token 在 `/data/adb/box/mcp.token`（0600，
+- **密钥分离**：MCP token 在 `/data/adb/mihomo/mcp.token`（0600，
   首次启用生成，升级保留）；controller secret 在
-  `/data/adb/box/mcp.controller-secret`（0600，升级保留）；
-  Tailscale auth key 在 `/data/adb/box/tailscale.authkey`（0600，
+  `/data/adb/mihomo/mcp.controller-secret`（0600，升级保留）；
+  Tailscale auth key 在 `/data/adb/mihomo/tailscale.authkey`（0600，
   经 `--auth-key=file:` 传入，不进 argv/日志/settings）；
-  Tailscale 状态在 `/data/adb/box/tailscale-state/`（0700，升级保留）。
+  Tailscale 状态在 `/data/adb/mihomo/tailscale-state/`（0700，升级保留）。
 - **白名单表面**：root 进程只提供固定工具与固定 argv 命令，
   没有任意 shell、没有任意文件读写。唯一整份文件读写是两个固定
-  目标（核心配置、settings.ini），路径解析后限制在 box 目录内。
+  目标（核心配置、settings.ini），路径解析后限制在 mihomo 目录内。
 - **controller lockdown**（`mcp_lockdown_controller=true`，默认开）：
   上游默认 mihomo 配置暴露无鉴权 `0.0.0.0:9090` controller，
   同局域网任何设备可切节点。启用 MCP 时，默认无鉴权监听
@@ -98,7 +97,7 @@ tailscaled (root, tailscale0) ── 独立 tun，作为一台设备加入 tailn
   代价是局域网 dashboard 直开失效。用户已自定义地址+secret 时
   逐字节不改；自定义无 secret 只警告。收口在核心准备配置时生效，
   受 `auto_modify_config` 门控。
-- **审计**：写操作与鉴权失败记 `/data/adb/box/run/mcp-audit.log`，
+- **审计**：写操作与鉴权失败记 `/data/adb/mihomo/run/mcp-audit.log`，
   参数脱敏；配置写入只记新旧 sha256/大小/备份名，不记内容；
   raw 读配置单独审计。工具输出与日志统一脱敏订阅 URL、token、
   secret、auth key（`tskey-`、`ghp_` 等模式）。
@@ -108,12 +107,12 @@ tailscaled (root, tailscale0) ── 独立 tun，作为一台设备加入 tailn
   清零。审计只记窗口首条失败与触发限速的汇总行，刷请求不再
   逐条刷爆审计日志；token 永不进日志。
 - **日志轮转**（mcp7）：1MiB 上限、保留 `.1`/`.2`。审计日志由
-  box-mcp 写入时 rename 轮转（每行 open-append + 审计锁，无丢失）；
+  mihomo-mcp 写入时 rename 轮转（每行 open-append + 审计锁，无丢失）；
   `mcp.log`/`tailscaled.log` 是守护进程持 O_APPEND fd 的 shell
   重定向日志，rename 会让守护进程继续写旧 inode，故用
   copytruncate（保 inode/mode，O_APPEND 写入方自动续写新文件；
-  仅拷贝与截断之间写入的少量字节可能重复/丢失）。box-mcp 每分钟
-  轮转一次，box.mcp/box.tailscale 启动时与 Tailscale monitor
+  仅拷贝与截断之间写入的少量字节可能重复/丢失）。mihomo-mcp 每分钟
+  轮转一次，mihomo.mcp/mihomo.tailscale 启动时与 Tailscale monitor
   轮询时也轮转，MCP 关闭时仍覆盖 tailscaled 日志。核心日志维持
   原有 `.old.log` 机制（核心启动轮转、一天前日志清理），
   runs.log 核心启动截断，均不重复造。
@@ -121,7 +120,7 @@ tailscaled (root, tailscale0) ── 独立 tun，作为一台设备加入 tailn
 
 ## 4. 设置项
 
-MCP（`box/settings.ini`）：
+MCP（`mihomo/settings.ini`）：
 
 | 设置 | 默认 | 说明 |
 | --- | --- | --- |
@@ -132,7 +131,7 @@ MCP（`box/settings.ini`）：
 | `mcp_allow_config_write` | `inherit` | 配置级写分级：inherit 跟随总开关（升级兼容）/true/false 只保留运维写；非法值按 inherit 并警告 |
 | `mcp_lockdown_controller` | `true` | controller 收口 |
 
-Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
+Tailscale：`tailscale_enable=false`、`tailscale_hostname="mihomo"`、
 `tailscale_accept_routes=true`、`tailscale_accept_dns=false`、
 `tailscale_allow_incoming=true`、`tailscale_advertise_routes=""`、
 `tailscale_exit_node=""`、`tailscale_control_url=""`、
@@ -156,7 +155,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 `test_delay`、`update_provider`、`close_connections`、
 `clear_dns_cache`、`reload_config`、`update_subscription`、
 `update_geo`、`update_cnip`、`restart_core`、
-`restart_tailscale`、`start_box`、`stop_box`、
+`restart_tailscale`、`start_mihomo`、`stop_mihomo`、
 `update_config_file`、`restore_config_backup`。
 
 要点：
@@ -171,7 +170,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
   5210/5230/5250 存在但被影子覆盖为正常；5200 缺失而 5210 等
   存在、或 Running 时缺失为 fail；5270 双形式 warn；命令不可用
   warn）、TUN bypass 链（mangle 表
-  BOX_TUN_BYPASS_PRE/OUT，IPv6 时 6 链；非 tun 或按设计不装链时
+  MIHOMO_TUN_BYPASS_PRE/OUT，IPv6 时 6 链；非 tun 或按设计不装链时
   skip，链缺失 fail，命令失败 warn）、日志大小（轮转日志超
   1MiB、核心日志超 8MiB warn）。全部只读、固定 argv、单项超时
   与失败/panic 隔离、detail 脱敏截断。命令走可注入 runner，
@@ -204,7 +203,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
   RULE-SET 按 mihomo 配置 rule-providers
   定位本地缓存文件求值（classical/domain/ipcidr，yaml/text/mrs；
   mrs 为 zstd+MRSv1 头+succinct trie/range，mcp10 起本地解析，
-  引入 klauspost/compress zstd 解压依赖；路径限 box 目录内，
+  引入 klauspost/compress zstd 解压依赖；路径限 mihomo 目录内，
   8MiB/20 万条目上限，mtime 缓存）。
   GEOIP/GEOSITE、
   provider 文件缺失标 `unevaluable` 并列出命中前跳过项，
@@ -212,10 +211,10 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
   不做 DNS 解析，未给 ip 时 IP 类规则不可判。明确标注近似，
   不装精确；实际命中以 `get_connections` 的 rule/chains 为准。
 - **维护工具**（mcp9，运维级写）：`update_subscription`
-  （box.tool subs，180s；auto_modify_config 时重写
+  （mihomo.tool subs，180s；auto_modify_config 时重写
   proxy-providers 段，renew 时整份替换 mihomo 配置并重启核心）、
-  `update_geo`（box.tool geox，180s；下载 geo 数据并 reload，
-  不含订阅）、`update_cnip`（box.tool upcnip，120s；下载 CN IP
+  `update_geo`（mihomo.tool geox，180s；下载 geo 数据并 reload，
+  不含订阅）、`update_cnip`（mihomo.tool upcnip，120s；下载 CN IP
   列表并重写入 ipset，不 reload）。核实结论：subs/geox 在核心
   运行时都会随后 reload；geox 的失败退出码会被 reload 掩盖，
   故工具预检 settings 开关（update_subscription/update_geo
@@ -237,7 +236,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
   path/size/sha256/mtime。默认脱敏：secret/password/uuid/token/
   auth/private-key/psk/short-id 等键值、订阅 URL 的 userinfo/
   长路径/query、裸 UUID、令牌、PEM 私钥替换为按出现顺序编号的
-  `__BOX_REDACTED_n__` 占位符（URL 保留 scheme://host）。
+  `__MIHOMO_REDACTED_n__` 占位符（URL 保留 scheme://host）。
   `redact=false` 返回原文并审计（不记内容），需配置级写权限。
 - `update_config_file(target, content, reload=false,
   expected_sha256?, dry_run=false)`：
@@ -265,7 +264,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 内置官方 Tailscale 1.106.6 arm64 静态二进制（BSD-3，
   `tailscale/LICENSE`），root 运行、独立 `tailscale0` 接口，
   作为一台设备加入 tailnet——与 Quantumult X 内置 Tailscale 等价，
-  不占 Android VPN 名额。Android Root 的 Box TUN 本就是 root
+  不占 Android VPN 名额。Android Root 的 Mihomo TUN 本就是 root
   tun+iptables，真正冲突是路由/DNS 捕获与回环，按下述处理。
 - 登录：auth key 文件（推荐）或浏览器登录（`login-url`）。
   已 Running 时启动不再传 auth key，避免强制重新鉴权。
@@ -277,7 +276,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
   转 Running 立即确保 5200 goto 规则）；Running 后 60 秒一查
   5200 goto 是否缺失/内容不对。未用 `ip monitor` 事件方案
   （toybox 支持未真机核实），网络切换恢复延迟 ≤60 秒，
-  只在转换/实际修正时写日志（`/data/adb/box/run/tailscaled.log`）。
+  只在转换/实际修正时写日志（`/data/adb/mihomo/run/tailscaled.log`）。
 - **fix-rules（goto 影子，mcp8）**：tailscaled 安装的 ip rule
   5210/5230/5250 会绕过 Android netd 按网络路由（pref>=10000）。
   mcp2–mcp7 删除这三条并把 5270 改 not-fwmark，真机确诊不
@@ -332,7 +331,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
   曾一票否决装链、jump/route 失败曾整链拆除且错误被吞。现
   forward 失败降级警告、失败保留链+jump、route replace 重试
   并错误入日志、判定输入与装后存在验证入日志；prepare_mihomo
-  补 tun 段缺失 auto-route 等键并回读校验；box.service start
+  补 tun 段缺失 auto-route 等键并回读校验；mihomo.service start
   在 TUN 手动路由时补 iptables enable。链缺失时核心 auto-route
   捕获默认路由含 tailnet 回包，是断连机制。
 
@@ -352,15 +351,15 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 ## 9. 构建与 CI
 
 - `build.sh` 打包模块 zip：排除 `mcp-src/`、包含 LICENSE；
-  缺 `mcp/box-mcp` 或 Tailscale 二进制时报错（除非
+  缺 `mcp/mihomo-mcp` 或 Tailscale 二进制时报错（除非
   `SKIP_MCP=1` / `SKIP_TAILSCALE=1`）；校验二进制版本与
   module.prop 一致。二进制不提交仓库（.gitignore 排除
-  `mcp/box-mcp`、`mcp-src/boxmcp`、`tailscale/tailscale*`、`*.zip`）。
+  `mcp/mihomo-mcp`、`mcp-src/mihomomcp`、`tailscale/tailscale*`、`*.zip`）。
 - CI（debug/release workflow）：setup-go 后先跑
   `go vet ./...`、`go test ./...` 与 shell 语法检查
   （sh -n / bash -n 按脚本实际 shell 区分，start.sh 含数组用
   bash -n），测试失败阻止打包；Go 测试不依赖 Tailscale 下载。
-  之后交叉编译 arm64 box-mcp（注入版本）、下载固定版本
+  之后交叉编译 arm64 mihomo-mcp（注入版本）、下载固定版本
   Tailscale tarball 并校验 SHA-256、llvm-strip 后打包
   （runner 无 llvm-strip 时 apt-get 安装 llvm，strip 失败即
   CI 失败并 ls -l 前后对比；mcp15 前静默跳过致 Release zip
@@ -369,12 +368,12 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
   语法检查先行。
 - **updateJson**：工程收口时曾删除（mcp7 起生效，当时无自己的
   更新源、原值指上游会覆盖 MCP 版）；发布准备起加回，指向
-  `jackerjiang/box` 的 update.json 自维护更新。已发 mcp12 包
+  `jackerjiang/mihomo-for-root` 的 update.json 自维护更新。已发 mcp12 包
   不含该行，下一包起生效。
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp28）
+## 10. 演进记录（mcp1–mcp29）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -406,12 +405,13 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp25 | 37 | TUN 设备名解析修复：装链前 mihomo 只读顶层 tun 段 device/enable/stack（块式/行内）；解析不到从 ip link 探测常见 TUN 接口（排除 tailscale0、唯一候选才采用）；等待 12→30 秒，超时/装链/route 失败日志写期望设备+来源+配置值+实际接口列表；auto_modify=false 且 tun.enable 非 true 明确警告手动开启 | 以交付消息为准 |
 | mcp26 | 37 | 备份迁移：box.backup export 打包 settings/核心配置/token/controller-secret/authkey/tailscale-state 到 Download（含 MANIFEST、600、含密钥警告）；import 校验清单（拒绝对路径/清单外文件）、导入前备份当前文件、恢复收紧权限并重启核心/MCP/Tailscale；WebUI 状态页加备份迁移分区（confirm 警告） | 以交付消息为准 |
 | mcp27 | 37 | diagnose_domain 一致性：复用 match_rule 本地求值（evalMatchRule 共用，含 RULE-SET/mrs、assume_defaults），顶层 matched/definite/assumptions/policy_chain 与 match_rule 逐字段一致、完整结果在 match_rule 字段，移除 possible_rule_matches，保留 active_connections/policy_groups_now，/rules 失败降级 rules_error | 以交付消息为准 |
-| mcp28 | 37 | 只保留 mihomo：已移除 sing-box / xray / v2fly / hysteria / v2ray 支持，bin_name 固定/只接受 mihomo、非 mihomo 旧配置报错；settings/WebUI/README/docs 删除其他内核配置项、分支与文案，模块定位改 mihomo 专用 | 以交付消息为准（当前） |
+| mcp28 | 37 | 只保留 mihomo：已移除 sing-box / xray / v2fly / hysteria / v2ray 支持，bin_name 固定/只接受 mihomo、非 mihomo 旧配置报错；settings/WebUI/README/docs 删除其他内核配置项、分支与文案，模块定位改 mihomo 专用 | 以交付消息为准 |
+| mcp29 | 37 | 全改名 Mihomo for Root：模块 ID mihomo_for_root、目录 /data/adb/mihomo、脚本 mihomo.*、工具 start_mihomo/stop_mihomo、链 MIHOMO_*、仓库 jackerjiang/mihomo-for-root；customize.sh 旧 /data/adb/box 自动迁移（旧目录保留、提示卸载旧模块），旧占位符/旧备份兼容 | 以交付消息为准（当前） |
 
 ⚠️ 已取代哈希警告：mcp3 曾多次重打包
 （`4d61cb98`、`7c0e1f5d`、`b2bdfa8f`、`ffa0ebc8`、`1ebcf110`），
 其中 `ffa0ebc8` 曾刷入真机、`1ebcf110` 未刷入即被 mcp4 取代；
-mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp28
+mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp29
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态
@@ -526,3 +526,4 @@ fake-ip DNS，ipv6=false，自定义 controller 端口带 secret。
 - mcp28：只保留 mihomo，已移除 sing-box / xray / v2fly /
   hysteria / v2ray 支持；`bin_name` 非 `mihomo` 的旧配置报错，
   不做自动迁移，用户改回 mihomo 并迁移配置到 mihomo/config.yaml。
+- mcp29：全改名 Mihomo for Root（含仓库名/模块 ID/工作目录/脚本），旧目录自动迁移、旧目录保留作备份并提示卸载旧模块。

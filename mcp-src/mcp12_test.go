@@ -124,7 +124,7 @@ func TestMatchRuleAssumeDefaults(t *testing.T) {
 
 func TestMatchRuleUnsupportedCore(t *testing.T) {
 	srv := setupMatchDefaultsServer(t)
-	settingsPath := filepath.Join(srv.paths.BoxDir, "settings.ini")
+	settingsPath := filepath.Join(srv.paths.MihomoDir, "settings.ini")
 	data, err := os.ReadFile(settingsPath)
 	if err != nil {
 		t.Fatal(err)

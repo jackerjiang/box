@@ -15,7 +15,7 @@ import (
 )
 
 func configPath(srv *Server) string {
-	return filepath.Join(srv.paths.BoxDir, "mihomo", "config.yaml")
+	return filepath.Join(srv.paths.MihomoDir, "mihomo", "config.yaml")
 }
 
 func backupCount(t *testing.T, srv *Server) int {
@@ -183,7 +183,7 @@ func reloadTestServer(t *testing.T, health func() (bool, string)) (*Server, *int
 	srv := setupConfigServer(t, true)
 	restarts := 0
 	srv.runner = func(_ context.Context, path string, args ...string) (string, error) {
-		if filepath.Base(path) == "box.service" {
+		if filepath.Base(path) == "mihomo.service" {
 			restarts++
 			return "restarted", nil
 		}
@@ -307,7 +307,7 @@ func cacheReloadServer(t *testing.T, allowWrite bool, dnsStatus int) (*Server, *
 	controller := httptest.NewServer(mux)
 	t.Cleanup(controller.Close)
 	srv.paths.ControllerURL = controller.URL
-	cfgDir := filepath.Join(srv.paths.BoxDir, "mihomo")
+	cfgDir := filepath.Join(srv.paths.MihomoDir, "mihomo")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func cacheReloadServer(t *testing.T, allowWrite bool, dnsStatus int) (*Server, *
 
 func setBinName(t *testing.T, srv *Server, bin string) {
 	t.Helper()
-	path := filepath.Join(srv.paths.BoxDir, "settings.ini")
+	path := filepath.Join(srv.paths.MihomoDir, "settings.ini")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -360,7 +360,7 @@ func TestClearDNSCacheAndReloadConfig(t *testing.T) {
 	if !strings.Contains(joined, "PUT /configs?force=true") {
 		t.Fatalf("reload call missing: %v", *calls)
 	}
-	wantPath := filepath.Join(srv.paths.BoxDir, "mihomo", "config.yaml")
+	wantPath := filepath.Join(srv.paths.MihomoDir, "mihomo", "config.yaml")
 	if len(*bodies) != 1 || (*bodies)[0] != wantPath {
 		t.Fatalf("reload path body = %v, want %s", *bodies, wantPath)
 	}

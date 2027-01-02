@@ -58,7 +58,7 @@ func newServer(paths Paths, cfg *MCPConfig, token string) *Server {
 		authLimiter: newAuthLimiter(),
 	}
 	// Controller target is derived per request, not cached here:
-	// box-mcp starts before the core, and the controller port/secret
+	// mihomo-mcp starts before the core, and the controller port/secret
 	// or config file name may change while it keeps running.
 	s.controller = newControllerClient(s.controllerTarget)
 	s.runner = s.defaultRunner
@@ -92,12 +92,12 @@ func (s *Server) refreshSettings() {
 		warning := fmt.Sprintf("settings.ini 重读失败, 保留旧权限值: %v", err)
 		if warning != s.cfg.ReloadWarning {
 			s.cfg.ReloadWarning = warning
-			log.Printf("box-mcp: %s", warning)
+			log.Printf("mihomo-mcp: %s", warning)
 		}
 		return
 	}
 	if s.cfg.applyHotSettings(settings) {
-		log.Printf("box-mcp: settings 热重读 allow_write=%v allow_config_write=%v (mcp_allow_config_write=%s) reload_warning=%q",
+		log.Printf("mihomo-mcp: settings 热重读 allow_write=%v allow_config_write=%v (mcp_allow_config_write=%s) reload_warning=%q",
 			s.cfg.AllowWrite, s.cfg.AllowConfigWrite,
 			s.cfg.ConfigWriteSetting, s.cfg.ReloadWarning)
 	}
@@ -229,9 +229,9 @@ func (s *Server) dispatch(ctx context.Context, req *rpcRequest) (any, *rpcError)
 				"tools": map[string]any{"listChanged": false},
 			},
 			"serverInfo": map[string]any{
-				"name": "box-mcp", "version": mcpVersion,
+				"name": "mihomo-mcp", "version": mcpVersion,
 			},
-			"instructions": "Box for Root (boxproxy/box) MCP server. Read tools diagnose the proxy core; write tools require mcp_allow_write=true on the device (whole-config writes additionally require mcp_allow_config_write not set to false) and user approval on the client.",
+			"instructions": "Mihomo for Root MCP server. Read tools diagnose the proxy core; write tools require mcp_allow_write=true on the device (whole-config writes additionally require mcp_allow_config_write not set to false) and user approval on the client.",
 		}, nil
 	case "notifications/initialized", "notifications/cancelled":
 		return nil, nil
@@ -282,7 +282,7 @@ func (s *Server) callTool(ctx context.Context, rawParams json.RawMessage) (any, 
 		cfg := s.cfgSnapshot()
 		if !cfg.AllowWrite {
 			return toolErrorResult(fmt.Sprintf(
-				"write tool %s is disabled: set mcp_allow_write=\"true\" in /data/adb/box/settings.ini to enable (hot-reloaded, no MCP restart needed)", tool.Name)), nil
+				"write tool %s is disabled: set mcp_allow_write=\"true\" in /data/adb/mihomo/settings.ini to enable (hot-reloaded, no MCP restart needed)", tool.Name)), nil
 		}
 		// update_config_file is exempt from this gate: with
 		// allow_write=true but config_write=false it may still
@@ -292,7 +292,7 @@ func (s *Server) callTool(ctx context.Context, rawParams json.RawMessage) (any, 
 		// restore_config_backup, stays refused here.
 		if tool.ConfigWrite && !cfg.AllowConfigWrite && tool.Name != "update_config_file" {
 			return toolErrorResult(fmt.Sprintf(
-				"config write tool %s is disabled: mcp_allow_config_write=\"false\" in /data/adb/box/settings.ini keeps operational write tools but refuses whole-config writes; set it to \"inherit\" or \"true\" to enable (hot-reloaded, no MCP restart needed)", tool.Name)), nil
+				"config write tool %s is disabled: mcp_allow_config_write=\"false\" in /data/adb/mihomo/settings.ini keeps operational write tools but refuses whole-config writes; set it to \"inherit\" or \"true\" to enable (hot-reloaded, no MCP restart needed)", tool.Name)), nil
 		}
 		s.writeMu.Lock()
 		defer s.writeMu.Unlock()

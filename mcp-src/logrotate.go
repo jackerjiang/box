@@ -11,14 +11,14 @@ import (
 // Log rotation (mcp7).
 //
 // Log inventory before mcp7:
-//   - run/mcp-audit.log  written by box-mcp, opened O_APPEND per
+//   - run/mcp-audit.log  written by mihomo-mcp, opened O_APPEND per
 //     line. No rotation; auth-failure spray could grow it forever
 //     (now also rate-limited, see authlimit.go).
-//   - run/mcp.log        box-mcp stdout/stderr, shell >> redirection:
+//   - run/mcp.log        mihomo-mcp stdout/stderr, shell >> redirection:
 //     the daemon holds an O_APPEND fd for its whole lifetime.
 //   - run/tailscaled.log tailscaled + monitor stdout/stderr (held
 //     O_APPEND fds) plus shell appends that open per line.
-//   - run/<bin>.log      core log; box.service already rotates it to
+//   - run/<bin>.log      core log; mihomo.service already rotates it to
 //     <bin>.old.log on core start and deletes logs older than a
 //     day. Left alone.
 //   - run/runs.log       module log; truncated on core start.
@@ -27,7 +27,7 @@ import (
 // Rotation keeps logRotateKeep generations (<file>.1, <file>.2)
 // past logRotateMaxBytes. Two mechanisms, matched to the writer:
 //
-//   - rename rotation for the audit log: box-mcp opens it per line
+//   - rename rotation for the audit log: mihomo-mcp opens it per line
 //     under auditMu, so renaming between writes is exact and no
 //     line is lost or duplicated.
 //   - copytruncate for daemon logs: renaming would leave the
@@ -40,9 +40,9 @@ import (
 //     duplicated into .1 or dropped — acceptable for service logs,
 //     not used for the audit log.
 //
-// box-mcp runs a one-minute rotation loop for the daemon logs (and
-// the audit log, in case it grew while MCP was down); box.mcp and
-// box.tailscale also rotate at start, and the Tailscale monitor
+// mihomo-mcp runs a one-minute rotation loop for the daemon logs (and
+// the audit log, in case it grew while MCP was down); mihomo.mcp and
+// mihomo.tailscale also rotate at start, and the Tailscale monitor
 // rotates on each poll, so rotation still happens when MCP itself
 // is disabled.
 const (
@@ -113,7 +113,7 @@ func rotateLogCopyTruncate(path string) bool {
 	return true
 }
 
-// rotateServiceLogs rotates the daemon/audit logs box-mcp is
+// rotateServiceLogs rotates the daemon/audit logs mihomo-mcp is
 // responsible for. Safe to call repeatedly.
 func (s *Server) rotateServiceLogs() {
 	rotateLogCopyTruncate(filepath.Join(s.paths.runDir(), "mcp.log"))

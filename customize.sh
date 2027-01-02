@@ -35,43 +35,70 @@ if [ -d "/data/adb/modules/box_for_magisk" ]; then
   ui_print "- 已删除旧模块。"
 fi
 
-ui_print "- 正在安装 Box for Magisk/KernelSU/APatch"
+# 改名迁移：旧模块 box_for_root 的数据在 /data/adb/box。旧开机脚本必须
+# 移除，否则重启后新旧两套服务同时启动；旧数据目录保留作备份不删除，
+# 旧模块本体请安装后在管理器中手动卸载。
+migrated_from_box="false"
+if [ -d "/data/adb/box" ] && [ ! -d "/data/adb/mihomo" ]; then
+  migrated_from_box="true"
+fi
+for old_service in /data/adb/service.d/box_service.sh /data/adb/ksu/service.d/box_service.sh; do
+  if [ -f "${old_service}" ]; then
+    rm -f "${old_service}"
+    ui_print "- 已移除旧开机脚本 ${old_service}，避免新旧服务同时启动。"
+  fi
+done
+
+ui_print "- 正在安装 Mihomo for Root（Magisk/KernelSU/APatch）"
 unzip -o "$ZIPFILE" -x 'META-INF/*' -x 'webroot/*' -d "$MODPATH" >&2
-if [ -d "/data/adb/box" ]; then
-  ui_print "- 备份现有 box 数据"
-  temp_bak=$(mktemp -d -p "/data/adb/box" box.XXXXXXXXXX)
+if [ -d "/data/adb/mihomo" ]; then
+  ui_print "- 备份现有 mihomo 数据"
+  temp_bak=$(mktemp -d -p "/data/adb/mihomo" mihomo.XXXXXXXXXX)
   temp_dir="${temp_bak}"
-  mv /data/adb/box/* "${temp_dir}/"
-  mv "$MODPATH/box/"* /data/adb/box/
-  backup_box="true"
+  mv /data/adb/mihomo/* "${temp_dir}/"
+  mv "$MODPATH/mihomo/"* /data/adb/mihomo/
+  backup_mihomo="true"
+  if [ -d "/data/adb/box" ]; then
+    ui_print "! 检测到旧目录 /data/adb/box，但新目录已存在，未做迁移；旧目录保留未动。"
+  fi
 else
-  mv "$MODPATH/box" /data/adb/
+  mv "$MODPATH/mihomo" /data/adb/
+  if [ "${migrated_from_box}" = "true" ]; then
+    ui_print "- 检测到旧目录 /data/adb/box，正在迁移用户数据到 /data/adb/mihomo ..."
+    if sh /data/adb/mihomo/scripts/mihomo.migrate /data/adb/box /data/adb/mihomo; then
+      ui_print "- 迁移完成：settings、核心配置、MCP token、Tailscale 身份已复制到新目录。"
+    else
+      ui_print "! 迁移失败，请手动把 /data/adb/box 下的 settings.ini、mihomo/、mcp.token、tailscale-state/ 复制到 /data/adb/mihomo/。"
+    fi
+    ui_print "! 旧目录 /data/adb/box 已保留作备份，未删除；确认新模块工作正常后，"
+    ui_print "! 请在管理器中卸载旧模块 box_for_root，并可手动删除 /data/adb/box。"
+  fi
 fi
 
 ui_print "- 创建目录"
-mkdir -p /data/adb/box/ /data/adb/box/run/ /data/adb/box/bin/
+mkdir -p /data/adb/mihomo/ /data/adb/mihomo/run/ /data/adb/mihomo/bin/
 
-ui_print "- 提取 uninstall.sh 和 box_service.sh"
+ui_print "- 提取 uninstall.sh 和 mihomo_service.sh"
 unzip -j -o "$ZIPFILE" 'uninstall.sh' -d "$MODPATH" >&2
-unzip -j -o "$ZIPFILE" 'box_service.sh' -d "${service_dir}" >&2
+unzip -j -o "$ZIPFILE" 'mihomo_service.sh' -d "${service_dir}" >&2
 
 ui_print "- 设置权限"
 set_perm_recursive $MODPATH 0 0 0755 0644
-set_perm_recursive /data/adb/box/ 0 3005 0755 0644
-set_perm_recursive /data/adb/box/scripts/ 0 3005 0755 0700
-set_perm ${service_dir}/box_service.sh 0 0 0755
+set_perm_recursive /data/adb/mihomo/ 0 3005 0755 0644
+set_perm_recursive /data/adb/mihomo/scripts/ 0 3005 0755 0700
+set_perm ${service_dir}/mihomo_service.sh 0 0 0755
 set_perm $MODPATH/uninstall.sh 0 0 0755
-chmod ugo+x ${service_dir}/box_service.sh $MODPATH/uninstall.sh /data/adb/box/scripts/*
+chmod ugo+x ${service_dir}/mihomo_service.sh $MODPATH/uninstall.sh /data/adb/mihomo/scripts/*
 # MCP server (optional, disabled by default via mcp_enable in settings.ini)
 if [ -d "$MODPATH/mcp" ]; then
   set_perm_recursive $MODPATH/mcp 0 0 0755 0755
-  chmod ugo+x $MODPATH/mcp/box.mcp 2>/dev/null
-  chmod ugo+x $MODPATH/mcp/box-mcp 2>/dev/null
+  chmod ugo+x $MODPATH/mcp/mihomo.mcp 2>/dev/null
+  chmod ugo+x $MODPATH/mcp/mihomo-mcp 2>/dev/null
 fi
 # Tailscale (optional, disabled by default via tailscale_enable in settings.ini)
 if [ -d "$MODPATH/tailscale" ]; then
   set_perm_recursive $MODPATH/tailscale 0 0 0755 0755
-  chmod ugo+x $MODPATH/tailscale/box.tailscale 2>/dev/null
+  chmod ugo+x $MODPATH/tailscale/mihomo.tailscale 2>/dev/null
   chmod ugo+x $MODPATH/tailscale/tailscale 2>/dev/null
   chmod ugo+x $MODPATH/tailscale/tailscaled 2>/dev/null
 fi
@@ -182,7 +209,7 @@ handle_choice() {
 
 ui_print " "
 ui_print "==========================================================="
-ui_print "==         Box for Magisk/KernelSU/APatch 安装程序         =="
+ui_print "==         Mihomo for Root/KernelSU/APatch 安装程序         =="
 ui_print "==========================================================="
 
 
@@ -190,10 +217,10 @@ if handle_choice "是否需要下载内核或数据文件？" "是，进行下�
 
     if handle_choice "是否使用镜像加速接下来的下载？" "使用加速" "直接下载"; then
         ui_print "- 已启用镜像加速。"
-        sed -i 's/use_ghproxy=.*/use_ghproxy="true"/' /data/adb/box/settings.ini
+        sed -i 's/use_ghproxy=.*/use_ghproxy="true"/' /data/adb/mihomo/settings.ini
     else
         ui_print "- 已禁用镜像加速。"
-        sed -i 's/use_ghproxy=.*/use_ghproxy="false"/' /data/adb/box/settings.ini
+        sed -i 's/use_ghproxy=.*/use_ghproxy="false"/' /data/adb/mihomo/settings.ini
     fi
 
     COMPONENTS_TO_DOWNLOAD=""
@@ -241,17 +268,17 @@ if handle_choice "是否需要下载内核或数据文件？" "是，进行下�
               case "$component" in
                 geox)
                   ui_print "  -> 正在下载 GeoX..."
-                  /data/adb/box/scripts/box.tool upgeox_all
+                  /data/adb/mihomo/scripts/mihomo.tool upgeox_all
                   ;;
                 utils)
                   ui_print "  -> 正在下载 yq..."
-                  /data/adb/box/scripts/box.tool upyq
+                  /data/adb/mihomo/scripts/mihomo.tool upyq
                   ui_print "  -> 正在下载 curl..."
-                  /data/adb/box/scripts/box.tool upcurl
+                  /data/adb/mihomo/scripts/mihomo.tool upcurl
                   ;;
                 *)
                   ui_print "  -> 正在下载内核: $component..."
-                  /data/adb/box/scripts/box.tool upkernel "$component"
+                  /data/adb/mihomo/scripts/mihomo.tool upkernel "$component"
                   ;;
               esac
             done
@@ -265,29 +292,29 @@ else
 fi
 
 
-if [ "${backup_box}" = "true" ]; then
+if [ "${backup_mihomo}" = "true" ]; then
   ui_print " "
   ui_print "- 正在恢复用户配置和数据..."
 
   if [ -f "${temp_dir}/settings.ini" ]; then
-    if [ -f "/data/adb/box/settings.ini" ]; then
+    if [ -f "/data/adb/mihomo/settings.ini" ]; then
       if handle_choice "检测到旧的 settings.ini，选择如何处理？" "覆盖（使用新版覆盖旧版）" "增量合并（仅把旧值写入新版已有键）"; then
         ui_print "  - 已选择使用新版 settings.ini（不应用旧版设置）"
       else
-        mv /data/adb/box/settings.ini /data/adb/box/settings.ini.new
+        mv /data/adb/mihomo/settings.ini /data/adb/mihomo/settings.ini.new
         grep -E '^[a-zA-Z0-9_]+=' "${temp_dir}/settings.ini" | while IFS='=' read -r key value; do
           [ -z "${key}" ] && continue
           echo "${key}" | grep -qE '^[a-zA-Z0-9_]+' || continue
-          if grep -q -E "^${key}=" "/data/adb/box/settings.ini.new"; then
+          if grep -q -E "^${key}=" "/data/adb/mihomo/settings.ini.new"; then
             escaped_value=$(printf '%s' "${value}" | sed -e 's/[&\\#]/\\&/g')
-            sed -i "s#^${key}=.*#${key}=${escaped_value}#" "/data/adb/box/settings.ini.new"
+            sed -i "s#^${key}=.*#${key}=${escaped_value}#" "/data/adb/mihomo/settings.ini.new"
           fi
         done
-        mv /data/adb/box/settings.ini.new /data/adb/box/settings.ini
+        mv /data/adb/mihomo/settings.ini.new /data/adb/mihomo/settings.ini
         ui_print "  - 已将用户自定义项增量合并至新版 settings.ini"
       fi
     else
-      cp -f "${temp_dir}/settings.ini" "/data/adb/box/settings.ini"
+      cp -f "${temp_dir}/settings.ini" "/data/adb/mihomo/settings.ini"
       ui_print "  - 已恢复 settings.ini"
     fi
   fi
@@ -296,7 +323,7 @@ if [ "${backup_box}" = "true" ]; then
     config_dir="$1"
     if [ -d "${temp_dir}/${config_dir}" ]; then
         ui_print "  - 恢复 ${config_dir} 目录配置"
-        cp -af "${temp_dir}/${config_dir}/." "/data/adb/box/${config_dir}/"
+        cp -af "${temp_dir}/${config_dir}/." "/data/adb/mihomo/${config_dir}/"
     fi
   }
   for dir in mihomo; do
@@ -306,25 +333,25 @@ if [ "${backup_box}" = "true" ]; then
   # upgrades, so no re-login is needed.
   if [ -d "${temp_dir}/tailscale-state" ]; then
     ui_print "  - 恢复 tailscale-state 目录配置"
-    mkdir -p /data/adb/box/tailscale-state
-    cp -af "${temp_dir}/tailscale-state/." "/data/adb/box/tailscale-state/"
+    mkdir -p /data/adb/mihomo/tailscale-state
+    cp -af "${temp_dir}/tailscale-state/." "/data/adb/mihomo/tailscale-state/"
   fi
-  chmod 700 /data/adb/box/tailscale-state 2>/dev/null
+  chmod 700 /data/adb/mihomo/tailscale-state 2>/dev/null
 
   ui_print "  - 恢复根目录配置文件"
   for conf_file in ap.list.cfg package.list.cfg gid.list.cfg crontab.cfg mcp.token mcp.controller-secret tailscale.authkey; do
     if [ -f "${temp_dir}/${conf_file}" ]; then
-      cp -f "${temp_dir}/${conf_file}" "/data/adb/box/${conf_file}"
+      cp -f "${temp_dir}/${conf_file}" "/data/adb/mihomo/${conf_file}"
     fi
   done
   # MCP/Tailscale credentials stay root-only across upgrades
-  chmod 600 /data/adb/box/mcp.token 2>/dev/null
-  chmod 600 /data/adb/box/mcp.controller-secret 2>/dev/null
-  chmod 600 /data/adb/box/tailscale.authkey 2>/dev/null
+  chmod 600 /data/adb/mihomo/mcp.token 2>/dev/null
+  chmod 600 /data/adb/mihomo/mcp.controller-secret 2>/dev/null
+  chmod 600 /data/adb/mihomo/tailscale.authkey 2>/dev/null
 
   restore_binary() {
     local bin_path_fragment="$1"
-    local target_path="/data/adb/box/bin/${bin_path_fragment}"
+    local target_path="/data/adb/mihomo/bin/${bin_path_fragment}"
     local backup_path="${temp_dir}/bin/${bin_path_fragment}"
 
     if [ ! -f "${target_path}" ] && [ -f "${backup_path}" ]; then
@@ -340,25 +367,25 @@ if [ "${backup_box}" = "true" ]; then
 
   if [ -d "${temp_dir}/run" ]; then
     ui_print "  - 恢复日志、pid等运行时文件"
-    cp -af "${temp_dir}/run/." "/data/adb/box/run/"
+    cp -af "${temp_dir}/run/." "/data/adb/mihomo/run/"
   fi
 fi
 
-[ -z "$(find /data/adb/box/bin -type f -name '*' ! -name '*.bak')" ] && sed -Ei 's/^description=(\[.*][[:space:]]*)?/description=[ 😱 模块已安装但需手动下载内核 ] /g' $MODPATH/module.prop
+[ -z "$(find /data/adb/mihomo/bin -type f -name '*' ! -name '*.bak')" ] && sed -Ei 's/^description=(\[.*][[:space:]]*)?/description=[ 😱 模块已安装但需手动下载内核 ] /g' $MODPATH/module.prop
 
 if [ "$KSU" = "true" ]; then
-  sed -i "s/name=.*/name=Box for KernelSU/g" $MODPATH/module.prop
+  sed -i "s/name=.*/name=Mihomo for Root/g" $MODPATH/module.prop
 elif [ "$APATCH" = "true" ]; then
-  sed -i "s/name=.*/name=Box for APatch/g" $MODPATH/module.prop
+  sed -i "s/name=.*/name=Mihomo for Root/g" $MODPATH/module.prop
 else
-  sed -i "s/name=.*/name=Box for Magisk/g" $MODPATH/module.prop
+  sed -i "s/name=.*/name=Mihomo for Root/g" $MODPATH/module.prop
 fi
 unzip -o "$ZIPFILE" 'webroot/*' -d "$MODPATH" >&2
 
 ui_print "- 清理残留文件"
-rm -rf /data/adb/box/bin/.bin $MODPATH/box $MODPATH/box_service.sh
+rm -rf /data/adb/mihomo/bin/.bin $MODPATH/mihomo $MODPATH/mihomo_service.sh
 
-if [ "$backup_box" = "true" ] && [ -n "$temp_dir" ] && [ -d "$temp_dir" ]; then
+if [ "$backup_mihomo" = "true" ] && [ -n "$temp_dir" ] && [ -d "$temp_dir" ]; then
   ui_print " "
   if handle_choice "检测到更新残留备份文件，是否删除？" "删除备份" "保留备份"; then
     ui_print "- 正在删除备份: ${temp_dir}"
@@ -370,7 +397,7 @@ if [ "$backup_box" = "true" ] && [ -n "$temp_dir" ] && [ -d "$temp_dir" ]; then
 fi
 
 ui_print "- MCP 服务默认关闭。如需启用，阅读 docs/mcp.md 后将"
-ui_print "  /data/adb/box/settings.ini 中 mcp_enable 改为 true 并重启。"
+ui_print "  /data/adb/mihomo/settings.ini 中 mcp_enable 改为 true 并重启。"
 ui_print "- Tailscale 默认关闭。如需启用，阅读 docs/tailscale.md 后将"
 ui_print "  settings.ini 中 tailscale_enable 改为 true 并重启。"
 ui_print "- 安装完成，请重启设备。"

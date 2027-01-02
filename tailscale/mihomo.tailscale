@@ -1,0 +1,736 @@
+#!/system/bin/sh
+# mihomo.tailscale - manage the bundled system-level Tailscale (tailscaled).
+# Usage: mihomo.tailscale {start|stop|restart|status|fix-rules|login-url}
+# (monitor is an internal subcommand used by start/stop.)
+#
+# tailscaled runs as root with its own tun interface (tailscale0),
+# independent of the proxy core and of manual/disable mode, like the MCP
+# server. It only runs when tailscale_enable="true" in
+# /data/adb/mihomo/settings.ini. See docs/tailscale.md.
+#
+# Auth key: put it in /data/adb/mihomo/tailscale.authkey (mode 600). It is
+# passed to the CLI as --auth-key=file:... so the value never appears in
+# argv, logs, or settings.ini. Without an auth key, `start` begins a
+# browser login; run
+# `/data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale login-url` to
+# get the URL. A lightweight monitor started by `start` watches for the
+# transition to Running (browser login) and for the 5200 goto
+# shadow rule going missing on network changes, and re-applies
+# fix-rules automatically; no manual step is needed.
+# (The scripts are not in PATH; always use the full path.)
+
+mihomo_dir="${MIHOMO_TS_MIHOMO_DIR:-/data/adb/mihomo}"
+moddir="${MIHOMO_TS_MODULE_DIR:-/data/adb/modules/mihomo_for_root}"
+ts_bin="${moddir}/tailscale/tailscale"
+tsd_bin="${moddir}/tailscale/tailscaled"
+settings_file="${mihomo_dir}/settings.ini"
+pid_file="${mihomo_dir}/run/tailscaled.pid"
+monitor_pid_file="${mihomo_dir}/run/tailscale-monitor.pid"
+log_file="${mihomo_dir}/run/tailscaled.log"
+socket_file="${mihomo_dir}/run/tailscaled.sock"
+state_dir="${mihomo_dir}/tailscale-state"
+authkey_file="${mihomo_dir}/tailscale.authkey"
+ip_bin="${MIHOMO_TS_IP_BIN:-ip}"
+self_cmd="${moddir}/tailscale/mihomo.tailscale"
+
+# Log rotation (1 MiB, keep .1/.2) by copytruncate: the daemon holds
+# an O_APPEND fd on the log, so renaming would leave it writing to
+# the renamed inode. Copying to .1 and truncating in place keeps the
+# inode/mode and O_APPEND writers continue at the new end. mihomo-mcp
+# also rotates every minute while running; this covers start time.
+rotate_log() {
+  [ -f "$1" ] || return 0
+  size=$(wc -c < "$1" 2>/dev/null | tr -d ' ')
+  case "${size}" in ''|*[!0-9]*) return 0 ;; esac
+  [ "${size}" -ge 1048576 ] || return 0
+  rm -f "$1.2" 2>/dev/null
+  mv "$1.1" "$1.2" 2>/dev/null
+  cp -p "$1" "$1.1" 2>/dev/null && : > "$1"
+}
+
+ts_setting() {
+  # Print the value of a settings.ini key without sourcing the file.
+  sed -n "s/^$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}.*/\1/p" "${settings_file}" 2>/dev/null | head -n 1
+}
+
+ts_enabled() {
+  [ "$(ts_setting tailscale_enable)" = "true" ]
+}
+
+ts_pid() {
+  [ -f "${pid_file}" ] || return 1
+  pid=$(cat "${pid_file}" 2>/dev/null)
+  case "${pid}" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  kill -0 "${pid}" 2>/dev/null || return 1
+  # Guard against pid reuse: only treat it as ours if cmdline matches.
+  if [ -r "/proc/${pid}/cmdline" ]; then
+    tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null | grep -q "tailscaled" || return 1
+  fi
+  echo "${pid}"
+}
+
+ts_cli() {
+  "${ts_bin}" --socket="${socket_file}" "$@"
+}
+
+# BackendState from `tailscale status --json` (Running/NeedsLogin/...).
+ts_backend_state() {
+  ts_cli status --json 2>/dev/null | sed -n 's/.*"BackendState"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
+}
+
+ts_log() {
+  echo "$1"
+  mkdir -p "${mihomo_dir}/run" >/dev/null 2>&1
+  echo "$1" >> "${log_file}" 2>/dev/null
+}
+
+# Redact userinfo in a proxy URL for logging: scheme://user:pass@host -> scheme://***@host
+ts_redact_url() {
+  printf '%s' "$1" | sed -E 's#(://)[^/@]*@#\1***@#'
+}
+
+# Top-level YAML scalar value (mihomo config), quotes/comments stripped.
+ts_yaml_top() {
+  awk -v k="$2" '
+    $0 ~ "^" k ":" {
+      v = $0; sub("^" k ":[[:space:]]*", "", v)
+      sub(/[[:space:]]+#.*$/, "", v)
+      gsub(/^["\x27]|["\x27]$/, "", v)
+      print v; exit
+    }' "$1" 2>/dev/null
+}
+
+ts_valid_port() {
+  case "$1" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  [ "$1" -gt 0 ] && [ "$1" -lt 65536 ]
+}
+
+# Host to dial for a core listen address: wildcard -> loopback.
+ts_dial_host() {
+  case "$1" in
+    ''|'*'|'0.0.0.0'|'::'|'[::]') echo "127.0.0.1" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# Core config path: literal absolute setting wins, else mihomo_dir/<core>/<name>.
+ts_core_config() {
+  # $1 = literal-path setting key, $2 = name setting key, $3 = subdir, $4 = default name
+  lit=$(ts_setting "$1")
+  case "${lit}" in
+    /*) echo "${lit}"; return 0 ;;
+  esac
+  name=$(ts_setting "$2")
+  [ -n "${name}" ] || name="$4"
+  echo "${mihomo_dir}/$3/${name}"
+}
+
+# Auto-detect the local core proxy endpoint. Prints URL or nothing.
+# Deterministic: no port guessing; failure is reported by the caller.
+ts_detect_proxy() {
+  bin_name=$(ts_setting bin_name)
+  case "${bin_name}" in
+    mihomo)
+      cfg=$(ts_core_config mihomo_config name_mihomo_config mihomo config.yaml)
+      [ -f "${cfg}" ] || return 1
+      host=$(ts_dial_host "$(ts_yaml_top "${cfg}" bind-address)")
+      for key in mixed-port port socks-port; do
+        port=$(ts_yaml_top "${cfg}" "${key}")
+        if ts_valid_port "${port}"; then
+          if [ "${key}" = "socks-port" ]; then
+            echo "socks5://${host}:${port}"
+          else
+            echo "http://${host}:${port}"
+          fi
+          return 0
+        fi
+      done
+      return 1
+      ;;
+    *)
+      echo "警告: bin_name=\"${bin_name}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，未探测核心代理入口；请将 settings.ini 的 bin_name 改回 \"mihomo\"（未自动修改配置）。" >&2
+      echo "警告: bin_name=\"${bin_name}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，未探测核心代理入口；请将 settings.ini 的 bin_name 改回 \"mihomo\"（未自动修改配置）。" >> "${log_file}" 2>/dev/null
+      return 1
+      ;;
+  esac
+}
+
+# Resolve tailscale_proxy and export proxy env for tailscaled + CLI.
+# auto (or key absent) = detect; explicit URL = as-is; off/empty = none.
+# In fake-ip + direct-blocked networks tailscaled otherwise resolves
+# controlplane.tailscale.com to a fake IP and can never log in; routing
+# its control/DERP traffic through the local core fixes that (verified
+# on device). NO_PROXY keeps loopback/tailnet traffic direct.
+ts_apply_proxy_env() {
+  unset https_proxy http_proxy all_proxy HTTPS_PROXY HTTP_PROXY ALL_PROXY
+  if ! grep -q '^tailscale_proxy=' "${settings_file}" 2>/dev/null; then
+    setting="auto"
+  else
+    setting=$(ts_setting tailscale_proxy)
+  fi
+  proxy_url=""
+  case "${setting}" in
+    auto)
+      if proxy_url=$(ts_detect_proxy) && [ -n "${proxy_url}" ]; then
+        ts_log "Tailscale: 自动探测到本机核心代理 ${proxy_url}，tailscaled 控制面/DERP 流量将经此代理。"
+      else
+        proxy_url=""
+        ts_log "警告: tailscale_proxy=auto 但未探测到本机核心代理入口（bin_name=$(ts_setting bin_name)），tailscaled 将直连；fake-ip/直连受限环境下可能无法登录，可在 settings.ini 显式填写 tailscale_proxy。"
+      fi
+      ;;
+    off|'')
+      ts_log "Tailscale: tailscale_proxy 已关闭，tailscaled 直连。"
+      ;;
+    *)
+      proxy_url="${setting}"
+      ts_log "Tailscale: 使用 settings.ini 配置的代理 $(ts_redact_url "${proxy_url}")。"
+      ;;
+  esac
+  if [ -n "${proxy_url}" ]; then
+    https_proxy="${proxy_url}"; http_proxy="${proxy_url}"; all_proxy="${proxy_url}"
+    HTTPS_PROXY="${proxy_url}"; HTTP_PROXY="${proxy_url}"; ALL_PROXY="${proxy_url}"
+    export https_proxy http_proxy all_proxy HTTPS_PROXY HTTP_PROXY ALL_PROXY
+    for var in no_proxy NO_PROXY; do
+      eval "cur=\${${var}:-}"
+      case ",${cur}," in
+        *",127.0.0.1,"*) ;;
+        *) cur="${cur:+${cur},}127.0.0.1" ;;
+      esac
+      case ",${cur}," in
+        *",localhost,"*) ;;
+        *) cur="${cur},localhost" ;;
+      esac
+      case ",${cur}," in
+        *",100.64.0.0/10,"*) ;;
+        *) cur="${cur},100.64.0.0/10" ;;
+      esac
+      eval "${var}=\"\${cur}\"; export ${var}"
+    done
+  fi
+}
+
+# Android routing fix (goto shadow, mcp8).
+#
+# tailscaled installs ip rules 5210/5230/5250 (fwmark 0x80000/0xff0000 ->
+# main/default/unreachable) and 5270 (lookup table 52). On Android the
+# 5210/5230 rules send tailscaled's own traffic into the main/default
+# tables, bypassing Android netd's per-network rules (pref >= 10000),
+# which can break its connectivity.
+#
+# mcp2-mcp7 deleted 5210/5230/5250 and rewrote 5270 as not-fwmark.
+# Device diagnosis (Jiang, mihomo+tproxy, mcp7): a manual
+# `ip rule del pref 5210` succeeds but tailscaled re-adds
+# 5210/5230/5250 within a minute -- it continuously reconciles its
+# rules, so deletion never persists and fix-rules/monitor fight it.
+#
+# Instead, shadow them: add pref 5200 (before 5210)
+#   fwmark 0x80000/0xff0000 goto 10000
+# so tailscaled's own marked traffic jumps straight to Android
+# netd's rules (pref >= 10000; the kernel goto lands on the first
+# rule with pref >= 10000, so an exact 10000 rule need not exist),
+# and 5210/5230/5250 are never evaluated for marked traffic.
+# Unmarked app traffic is unaffected and still hits 5270 lookup 52.
+# tailscaled has no reason to remove a rule it did not install, so
+# this persists; the monitor still re-checks in case anything
+# flushes it. `stop` removes our 5200 rule again.
+#
+# Legacy cleanup: mcp2-mcp7 may have left a
+# `5270 not fwmark ... lookup 52`. If tailscaled's plain
+# `5270 lookup 52` also exists, delete the not-fwmark one by its
+# full spec (never by pref alone, which could delete the plain
+# one). If only the not-fwmark form exists, keep it: it is still
+# correct (unmarked traffic -> table 52; marked traffic already
+# left via 5200 goto), and a later plain 5270 triggers cleanup on
+# the next fix.
+ts_goto_line_ok() {
+  # $1 = one `ip rule show` line; true for our exact 5200 goto rule.
+  case "$1" in
+    "5200:"*" not fwmark"*) return 1 ;;
+    "5200:"*" fwmark 0x80000/0xff0000 goto 10000"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+ts_fix_err=""
+
+ts_fix_note_err() {
+  # $1 = family label, $2 = captured stderr/stdout summary
+  msg=$(printf '%s' "$2" | tr '\n' ' ' | cut -c1-200)
+  [ -n "${msg}" ] || msg="ip 命令失败"
+  ts_fix_err="${ts_fix_err:+${ts_fix_err}; }$1: ${msg}"
+}
+
+# Returns 0 when the 5200 goto rule is verified present afterwards.
+# IPv6 `rule show` failing (IPv6 unavailable) is a skip, not a
+# failure; IPv4 failing is a failure.
+ts_fix_rules_family() {
+  fam="$1"  # "" for IPv4, "-6" for IPv6
+  label="ipv4"; [ -n "${fam}" ] && label="ipv6"
+  rules=$(${ip_bin} ${fam} rule show 2>&1)
+  if [ $? -ne 0 ]; then
+    if [ -n "${fam}" ]; then
+      return 0
+    fi
+    ts_fix_note_err "${label}" "${rules}"
+    return 1
+  fi
+  goto_ok="false"; goto_wrong="false"
+  plain5270="false"; not5270="false"
+  old_ifs="${IFS}"; IFS='
+'
+  for line in ${rules}; do
+    case "${line}" in
+      "5200:"*)
+        if ts_goto_line_ok "${line}"; then goto_ok="true"; else goto_wrong="true"; fi
+        ;;
+      "5270:"*" not fwmark"*" lookup 52"*) not5270="true" ;;
+      "5270:"*" lookup 52"*) plain5270="true" ;;
+    esac
+  done
+  IFS="${old_ifs}"
+  # Legacy dual-5270 cleanup (full-spec delete, plain one untouched).
+  if [ "${plain5270}" = "true" ] && [ "${not5270}" = "true" ]; then
+    ${ip_bin} ${fam} rule del pref 5270 not fwmark 0x80000/0xff0000 lookup 52 >/dev/null 2>&1
+  fi
+  if [ "${goto_ok}" = "true" ] && [ "${goto_wrong}" = "false" ]; then
+    return 0  # idempotent: already exactly as wanted
+  fi
+  if [ "${goto_wrong}" = "true" ]; then
+    # A pref-5200 rule with other content (or a wrong duplicate):
+    # clear pref 5200 entirely, then add ours below.
+    i=0
+    while [ "${i}" -lt 4 ] && ${ip_bin} ${fam} rule del pref 5200 >/dev/null 2>&1; do
+      i=$((i + 1))
+    done
+  fi
+  err=$(${ip_bin} ${fam} rule add pref 5200 fwmark 0x80000/0xff0000 goto 10000 2>&1)
+  if [ $? -ne 0 ]; then
+    ts_fix_note_err "${label}" "${err}"
+    return 1
+  fi
+  # Verify by reading back; never report success unverified.
+  rules=$(${ip_bin} ${fam} rule show 2>&1)
+  if [ $? -ne 0 ]; then
+    ts_fix_note_err "${label}" "添加后回读失败: ${rules}"
+    return 1
+  fi
+  old_ifs="${IFS}"; IFS='
+'
+  for line in ${rules}; do
+    if ts_goto_line_ok "${line}"; then
+      IFS="${old_ifs}"
+      return 0
+    fi
+  done
+  IFS="${old_ifs}"
+  ts_fix_note_err "${label}" "添加后回读未见 5200 goto 10000 规则"
+  return 1
+}
+
+ts_fix_rules() {
+  ts_fix_err=""
+  rc=0
+  ts_fix_rules_family "" || rc=1
+  ts_fix_rules_family "-6" || rc=1
+  if [ "${rc}" -eq 0 ]; then
+    echo "Tailscale 路由规则已修正并回读确认: pref 5200 fwmark 0x80000/0xff0000 goto 10000 (v4/v6, 影子覆盖 5210/5230/5250, 不删除 tailscaled 的规则)。"
+  else
+    echo "Tailscale 路由规则修正失败: ${ts_fix_err}" >&2
+  fi
+  return ${rc}
+}
+
+# Remove only our 5200 goto rule (full spec), both families.
+ts_remove_goto_rules() {
+  for fam in "" "-6"; do
+    i=0
+    while [ "${i}" -lt 4 ] && ${ip_bin} ${fam} rule del pref 5200 fwmark 0x80000/0xff0000 goto 10000 >/dev/null 2>&1; do
+      i=$((i + 1))
+    done
+  done
+}
+
+# --- rule monitor (self-healing) ---
+#
+# The 5200 goto shadow rule must exist while tailscaled runs; a
+# network change or rule flush could remove it, and browser login
+# only installs routing once it completes. A single background monitor polls at low
+# frequency while tailscaled is alive: every 5s while not Running
+# (capped at 120 checks = 10 min per non-Running episode, so a device
+# left at NeedsLogin does not wake forever), then every 60s while
+# Running. Each check is two `ip rule show` calls plus one local
+# `tailscale status --json`; fix-rules only runs (and only logs) when
+# the state transitions to Running or the rules are actually wrong.
+# Env overrides exist for tests: MIHOMO_TS_MONITOR_INTERVAL (Running,
+# default 60), MIHOMO_TS_MONITOR_FAST_INTERVAL (not Running, default 5),
+# MIHOMO_TS_MONITOR_FAST_CHECKS (default 120).
+
+ts_monitor_interval() {
+  case "${MIHOMO_TS_MONITOR_INTERVAL:-}" in
+    ''|*[!0-9]*|0) echo 60 ;;
+    *) echo "${MIHOMO_TS_MONITOR_INTERVAL}" ;;
+  esac
+}
+
+ts_monitor_fast_interval() {
+  case "${MIHOMO_TS_MONITOR_FAST_INTERVAL:-}" in
+    ''|*[!0-9]*|0) echo 5 ;;
+    *) echo "${MIHOMO_TS_MONITOR_FAST_INTERVAL}" ;;
+  esac
+}
+
+ts_monitor_fast_checks() {
+  case "${MIHOMO_TS_MONITOR_FAST_CHECKS:-}" in
+    ''|*[!0-9]*) echo 120 ;;
+    *) echo "${MIHOMO_TS_MONITOR_FAST_CHECKS}" ;;
+  esac
+}
+
+ts_monitor_log() {
+  mkdir -p "${mihomo_dir}/run" >/dev/null 2>&1
+  echo "$1" >> "${log_file}" 2>/dev/null
+}
+
+# True when a family's 5200 goto shadow rule is missing or has
+# wrong content. 5210/5230/5250 existing is normal (shadowed).
+# A family whose `rule show` fails (e.g. IPv6 unavailable) cannot
+# be judged and does not count as needing a fix.
+ts_rules_need_fix_family() {
+  fam="$1"
+  rules=$(${ip_bin} ${fam} rule show 2>/dev/null) || return 1
+  [ -n "${rules}" ] || return 1
+  old_ifs="${IFS}"; IFS='
+'
+  for line in ${rules}; do
+    if ts_goto_line_ok "${line}"; then
+      IFS="${old_ifs}"
+      return 1
+    fi
+  done
+  IFS="${old_ifs}"
+  return 0
+}
+
+ts_rules_need_fix() {
+  ts_rules_need_fix_family "" || ts_rules_need_fix_family "-6"
+}
+
+ts_monitor_pid() {
+  [ -f "${monitor_pid_file}" ] || return 1
+  pid=$(cat "${monitor_pid_file}" 2>/dev/null)
+  case "${pid}" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  kill -0 "${pid}" 2>/dev/null || return 1
+  # Guard against pid reuse: only ours if cmdline is this script's
+  # monitor subcommand.
+  if [ -r "/proc/${pid}/cmdline" ]; then
+    cmdline=$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null)
+    case "${cmdline}" in
+      *mihomo.tailscale*" monitor"*) ;;
+      *) return 1 ;;
+    esac
+  fi
+  echo "${pid}"
+}
+
+ts_monitor_cleanup() {
+  # Only remove the pid file if it still names this process, so a
+  # replacement monitor's pid file is never clobbered.
+  if [ "$(cat "${monitor_pid_file}" 2>/dev/null)" = "$$" ]; then
+    rm -f "${monitor_pid_file}"
+  fi
+}
+
+ts_monitor_loop() {
+  # Only monitor the tailscaled instance that existed at launch; a
+  # restart stops this monitor and start launches a fresh one.
+  watched_pid=$(ts_pid) || return 0
+  echo $$ > "${monitor_pid_file}"
+  sleep_pid=""
+  trap 'kill "${sleep_pid}" 2>/dev/null; ts_monitor_cleanup; exit 0' TERM INT
+  prev_state=""
+  bad_reported="false"
+  fast_count=0
+  while ts_enabled; do
+    rotate_log "${log_file}"
+    current_pid=$(ts_pid) || break
+    [ "${current_pid}" = "${watched_pid}" ] || break
+    state=$(ts_backend_state)
+    if [ "${state}" = "Running" ]; then
+      fast_count=0
+      if [ "${prev_state}" != "Running" ]; then
+        # Browser-login completion (or first sight of Running):
+        # routing was just installed, ensure the 5200 goto shadow.
+        if ts_fix_rules >/dev/null 2>&1 && ! ts_rules_need_fix; then
+          ts_monitor_log "Tailscale monitor: 状态变为 Running，已确保 5200 goto 10000 路由影子规则。"
+          bad_reported="false"
+        elif [ "${bad_reported}" != "true" ]; then
+          ts_monitor_log "警告: Tailscale monitor 在状态变为 Running 后未能确保 5200 goto 10000 规则，请查看日志 ${log_file} 并手动执行 ${self_cmd} fix-rules。"
+          bad_reported="true"
+        fi
+      elif ts_rules_need_fix; then
+        ts_fix_rules >/dev/null 2>&1
+        if ts_rules_need_fix; then
+          if [ "${bad_reported}" != "true" ]; then
+            ts_monitor_log "警告: Tailscale monitor 检测到 5200 goto 10000 规则缺失/异常且修正后仍异常，请查看日志 ${log_file} 并手动执行 ${self_cmd} fix-rules。"
+            bad_reported="true"
+          fi
+        else
+          ts_monitor_log "Tailscale monitor: 检测到 5200 goto 10000 规则缺失，已自动补回并回读确认。"
+          bad_reported="false"
+        fi
+      else
+        bad_reported="false"
+      fi
+      interval=$(ts_monitor_interval)
+    else
+      if [ "${prev_state}" = "Running" ]; then
+        fast_count=0
+      fi
+      if [ "${fast_count}" -lt "$(ts_monitor_fast_checks)" ]; then
+        interval=$(ts_monitor_fast_interval)
+        fast_count=$((fast_count + 1))
+      else
+        interval=$(ts_monitor_interval)
+      fi
+    fi
+    prev_state="${state}"
+    sleep "${interval}" &
+    sleep_pid=$!
+    wait "${sleep_pid}" 2>/dev/null
+    sleep_pid=""
+  done
+  ts_monitor_cleanup
+}
+
+ts_ensure_monitor() {
+  ts_enabled || return 0
+  ts_pid >/dev/null 2>&1 || return 0
+  if ts_monitor_pid >/dev/null 2>&1; then
+    return 0
+  fi
+  rm -f "${monitor_pid_file}"
+  mkdir -p "${mihomo_dir}/run" >/dev/null 2>&1
+  "${self_cmd}" monitor >> "${log_file}" 2>&1 &
+  # The loop writes its own pid file; record ours immediately too so
+  # a second concurrent start sees it. Same pid either way.
+  echo $! > "${monitor_pid_file}"
+}
+
+ts_stop_monitor() {
+  if pid=$(ts_monitor_pid); then
+    kill "${pid}" 2>/dev/null
+    i=0
+    while [ "${i}" -lt 5 ] && kill -0 "${pid}" 2>/dev/null; do
+      sleep 1
+      i=$((i + 1))
+    done
+    kill -9 "${pid}" 2>/dev/null
+  fi
+  rm -f "${monitor_pid_file}"
+}
+
+ts_up() {
+  hostname=$(ts_setting tailscale_hostname)
+  [ -n "${hostname}" ] || hostname="mihomo"
+  accept_routes=$(ts_setting tailscale_accept_routes)
+  [ -n "${accept_routes}" ] || accept_routes="true"
+  accept_dns=$(ts_setting tailscale_accept_dns)
+  [ -n "${accept_dns}" ] || accept_dns="false"
+  allow_incoming=$(ts_setting tailscale_allow_incoming)
+  advertise_routes=$(ts_setting tailscale_advertise_routes)
+  exit_node=$(ts_setting tailscale_exit_node)
+  control_url=$(ts_setting tailscale_control_url)
+
+  set -- up \
+    "--hostname=${hostname}" \
+    "--accept-routes=${accept_routes}" \
+    "--accept-dns=${accept_dns}"
+  if [ "${allow_incoming}" = "false" ]; then
+    set -- "$@" "--shields-up=true"
+  else
+    set -- "$@" "--shields-up=false"
+  fi
+  # Always pass both, even when empty: settings.ini is the source of
+  # truth, so clearing a previously advertised route / exit node in
+  # settings and restarting must actually clear it in tailscaled
+  # (`tailscale up --advertise-routes= --exit-node=` is the documented
+  # clear form). Omitting the flags would keep the old values.
+  set -- "$@" "--advertise-routes=${advertise_routes}" "--exit-node=${exit_node}"
+  [ -n "${control_url}" ] && set -- "$@" "--login-server=${control_url}"
+
+  # Only offer the auth key when a login is actually needed; passing it
+  # while already Running would force a re-authentication.
+  state=$(ts_backend_state)
+  if [ "${state}" != "Running" ] && [ -s "${authkey_file}" ]; then
+    chmod 600 "${authkey_file}" 2>/dev/null
+    set -- "$@" "--auth-key=file:${authkey_file}"
+  fi
+
+  # `tailscale up` blocks while waiting for browser login, so run it in
+  # the background and poll the backend state instead.
+  ts_cli "$@" >> "${log_file}" 2>&1 &
+  up_pid=$!
+  i=0
+  while [ "${i}" -lt 20 ]; do
+    state=$(ts_backend_state)
+    [ "${state}" = "Running" ] && break
+    kill -0 "${up_pid}" 2>/dev/null || break
+    sleep 1
+    i=$((i + 1))
+  done
+
+  if [ "${state}" = "Running" ]; then
+    echo "Tailscale 已上线 (hostname ${hostname})。"
+    ts_fix_rules || echo "警告: 5200 goto 路由影子规则未能确保，monitor 将继续尝试；日志: ${log_file}" >&2
+    return 0
+  fi
+  if [ -s "${authkey_file}" ]; then
+    echo "Tailscale 未能上线 (状态: ${state:-unknown})，请查看日志 ${log_file}。"
+    return 1
+  fi
+  echo "Tailscale 等待浏览器登录。运行 ${self_cmd} login-url 获取登录链接；"
+  echo "登录完成后 monitor 会自动确保 5200 goto 路由影子规则，无需手动 fix-rules。"
+  return 0
+}
+
+ts_start() {
+  if ! ts_enabled; then
+    echo "Tailscale 未启用 (settings.ini 中 tailscale_enable 不是 true)，跳过启动。"
+    return 0
+  fi
+  case "${MIHOMO_TS_ARCH:-$(uname -m)}" in
+    aarch64|arm64) ;;
+    *)
+      echo "Tailscale 不可用: 当前架构 $(uname -m) 不是 arm64。"
+      return 0
+      ;;
+  esac
+  if [ ! -x "${tsd_bin}" ] || [ ! -x "${ts_bin}" ]; then
+    echo "Tailscale 不可用: 未找到可执行文件 ${tsd_bin} / ${ts_bin}"
+    return 0
+  fi
+  mkdir -p "${mihomo_dir}/run" >/dev/null 2>&1
+  rotate_log "${log_file}"
+  ts_apply_proxy_env
+  if pid=$(ts_pid); then
+    echo "tailscaled 已在运行 (pid ${pid})。代理环境变量仅在守护进程启动时生效，改 tailscale_proxy 后请执行 ${self_cmd} restart。"
+    ts_up
+    rc=$?
+    ts_ensure_monitor
+    return ${rc}
+  fi
+  port=$(ts_setting tailscale_port)
+  case "${port}" in
+    ''|*[!0-9]*) port="41641" ;;
+  esac
+  mkdir -p "${mihomo_dir}/run" "${state_dir}" >/dev/null 2>&1
+  chmod 700 "${state_dir}" 2>/dev/null
+  [ -f "${authkey_file}" ] && chmod 600 "${authkey_file}" 2>/dev/null
+  rm -f "${socket_file}"
+  HOME="${mihomo_dir}" "${tsd_bin}" \
+    --tun=tailscale0 \
+    --statedir="${state_dir}" \
+    --socket="${socket_file}" \
+    --port="${port}" \
+    >> "${log_file}" 2>&1 &
+  echo $! > "${pid_file}"
+  i=0
+  while [ "${i}" -lt 10 ] && [ ! -S "${socket_file}" ]; do
+    pid=$(ts_pid) || break
+    sleep 1
+    i=$((i + 1))
+  done
+  if ! pid=$(ts_pid); then
+    echo "tailscaled 启动失败，请查看日志 ${log_file}。"
+    rm -f "${pid_file}"
+    return 1
+  fi
+  echo "tailscaled 已启动 (pid ${pid})。"
+  ts_up
+  rc=$?
+  ts_ensure_monitor
+  return ${rc}
+}
+
+ts_stop() {
+  ts_stop_monitor
+  if [ -x "${ts_bin}" ] && [ -S "${socket_file}" ]; then
+    ts_cli down >/dev/null 2>&1
+  fi
+  if pid=$(ts_pid); then
+    kill "${pid}" 2>/dev/null
+    i=0
+    while [ "${i}" -lt 5 ] && kill -0 "${pid}" 2>/dev/null; do
+      sleep 1
+      i=$((i + 1))
+    done
+    kill -9 "${pid}" 2>/dev/null
+    echo "tailscaled 已停止 (pid ${pid})。"
+  else
+    echo "tailscaled 未运行。"
+  fi
+  # Remove our 5200 goto shadow rule (tailscaled's own rules are
+  # its to clean up). uninstall.sh calls this stop, so uninstall
+  # is covered too.
+  ts_remove_goto_rules
+  rm -f "${pid_file}" "${socket_file}"
+}
+
+ts_status() {
+  if ! ts_enabled; then
+    echo "Tailscale 未启用 (tailscale_enable 不是 true)。"
+    return 0
+  fi
+  if ! pid=$(ts_pid); then
+    echo "Tailscale 已启用但 tailscaled 未运行。执行 ${self_cmd} start 启动，日志: ${log_file}"
+    return 1
+  fi
+  echo "tailscaled 运行中 (pid ${pid})，状态: $(ts_backend_state)"
+  if monitor_pid=$(ts_monitor_pid); then
+    echo "路由规则 monitor 运行中 (pid ${monitor_pid})，网络切换/登录后自动 fix-rules。"
+  else
+    echo "路由规则 monitor 未运行，执行 ${self_cmd} start 可启动。"
+  fi
+  ts_cli status 2>/dev/null | sed -E 's/tskey-[A-Za-z0-9-]+/[redacted]/g'
+}
+
+ts_login_url() {
+  if [ -x "${ts_bin}" ] && [ -S "${socket_file}" ]; then
+    url=$(ts_cli status --json 2>/dev/null | sed -n 's/.*"AuthURL"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+    if [ -n "${url}" ]; then
+      echo "${url}"
+      return 0
+    fi
+    if [ "$(ts_backend_state)" = "Running" ]; then
+      echo "Tailscale 已登录上线，无需登录链接。"
+      return 0
+    fi
+  fi
+  url=$(grep -oE 'https://login\.tailscale\.com/a/[A-Za-z0-9]+' "${log_file}" 2>/dev/null | tail -n 1)
+  if [ -n "${url}" ]; then
+    echo "${url}"
+    return 0
+  fi
+  echo "暂无登录链接。先执行 ${self_cmd} start，再运行本命令。" >&2
+  return 1
+}
+
+case "$1" in
+  start) ts_start ;;
+  stop) ts_stop ;;
+  restart) ts_stop; ts_start ;;
+  status) ts_status ;;
+  fix-rules) ts_fix_rules ;;
+  login-url) ts_login_url ;;
+  monitor) ts_monitor_loop ;;
+  *)
+    echo "用法: $0 {start|stop|restart|status|fix-rules|login-url}" >&2
+    exit 1
+    ;;
+esac

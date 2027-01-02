@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Box MCP</title>
+<title>Mihomo for Root</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -105,7 +105,7 @@
 <body>
 <div class="titlebar">
   <div>
-    <h1>Box MCP</h1>
+    <h1>Mihomo for Root</h1>
     <div class="version" id="version">加载中…</div>
   </div>
   <button id="refresh">刷新状态</button>
@@ -169,7 +169,7 @@
   <div class="row tappable" id="backup-export-row"><span class="k blue">导出备份</span><span class="v"><span class="chev">›</span></span></div>
   <div class="row tappable" id="backup-import-row"><span class="k blue">导入备份</span><span class="v"><span class="chev">›</span></span></div>
 </div>
-<p class="footnote">导出把 settings、核心配置、MCP 令牌、Tailscale 身份打包到 /sdcard/Download/box-backup-&lt;时间&gt;.tar.gz。备份含密钥，切勿外传，迁移后删除手机上的副本。导入自动取 Download 里最新一份 box-backup*.tar.gz，校验清单、备份当前文件后恢复并重启核心/MCP/Tailscale。</p>
+<p class="footnote">导出把 settings、核心配置、MCP 令牌、Tailscale 身份打包到 /sdcard/Download/mihomo-backup-&lt;时间&gt;.tar.gz。备份含密钥，切勿外传，迁移后删除手机上的副本。导入自动取 Download 里最新一份 mihomo-backup*.tar.gz，校验清单、备份当前文件后恢复并重启核心/MCP/Tailscale。</p>
 </div>
 
 <div class="view" id="view-logs">
@@ -198,18 +198,18 @@
 <p class="footnote" id="static-note" style="display:none">
   当前环境没有 KernelSU/APatch 的 ksu 桥（例如 Magisk 无 WebUI，或直接用浏览器打开），
   只能显示静态说明。状态与开关请在终端用
-  /data/adb/modules/box_for_root/mcp/box.mcp status、
-  /data/adb/modules/box_for_root/tailscale/box.tailscale status 查看，
-  配置在 /data/adb/box/settings.ini。
+  /data/adb/modules/mihomo_for_root/mcp/mihomo.mcp status、
+  /data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale status 查看，
+  配置在 /data/adb/mihomo/settings.ini。
 </p>
 
 <script>
-// Core panel URL; box.tool webroot rewrites this line from the core
+// Core panel URL; mihomo.tool webroot rewrites this line from the core
 // config (external-controller) on core start. Empty = core has no panel.
-var PANEL_URL = "http://127.0.0.1:9090/ui/"; // __BOX_PANEL_URL__
+var PANEL_URL = "http://127.0.0.1:9090/ui/"; // __MIHOMO_PANEL_URL__
 
-var SETTINGS = "/data/adb/box/settings.ini";
-var MODDIR = "/data/adb/modules/box_for_root";
+var SETTINGS = "/data/adb/mihomo/settings.ini";
+var MODDIR = "/data/adb/modules/mihomo_for_root";
 var state = {};
 var tokenShown = false;
 
@@ -227,7 +227,7 @@ function exec(cmd, timeoutMs) {
   return new Promise(function (resolve, reject) {
     if (!hasBridge()) { reject(new Error("no ksu bridge")); return; }
     var done = false;
-    var name = "__boxExecCb" + (++execSeq) + "_" + Date.now();
+    var name = "__mihomoExecCb" + (++execSeq) + "_" + Date.now();
     var timer = setTimeout(function () {
       if (!done) {
         done = true;
@@ -274,9 +274,9 @@ var STATUS_CMD = [
   'get() { sed -n "s/^$1=[\\"\']\\{0,1\\}\\([^\\"\']*\\)[\\"\']\\{0,1\\}.*/\\1/p" "$S" 2>/dev/null | head -n 1; }',
   'echo "module_version=$(sed -n \'s/^version=//p\' "$M/module.prop" 2>/dev/null | head -n 1)"',
   'for k in bin_name mcp_enable mcp_listen mcp_allow_write mcp_allow_config_write tailscale_enable tailscale_hostname; do echo "$k=$(get $k)"; done',
-  'p=$(cat /data/adb/box/run/box.pid 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "core_running=true"; echo "core_pid=$p"; else echo "core_running=false"; fi',
-  'p=$(cat /data/adb/box/run/mcp.pid 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "mcp_running=true"; else echo "mcp_running=false"; fi',
-  'j=$("$M/tailscale/tailscale" --socket=/data/adb/box/run/tailscaled.sock status --json 2>/dev/null)',
+  'p=$(cat /data/adb/mihomo/run/mihomo.pid 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "core_running=true"; echo "core_pid=$p"; else echo "core_running=false"; fi',
+  'p=$(cat /data/adb/mihomo/run/mcp.pid 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "mcp_running=true"; else echo "mcp_running=false"; fi',
+  'j=$("$M/tailscale/tailscale" --socket=/data/adb/mihomo/run/tailscaled.sock status --json 2>/dev/null)',
   // awk -F splits on every occurrence, so $2 is the text after the FIRST
   // match: BackendState is top-level, and DNSName/HostName/TailscaleIPs
   // are taken from the Self segment only (greedy sed .* used to grab the
@@ -288,10 +288,10 @@ var STATUS_CMD = [
   'dns=$(printf %s "$self" | awk -F\'"DNSName":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)',
   'host=$(printf %s "$self" | awk -F\'"HostName":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)',
   'ts=${dns%%.*}; [ -n "$ts" ] || ts=$host; echo "ts_host=$ts"',
-  'ip4=$("$M/tailscale/tailscale" --socket=/data/adb/box/run/tailscaled.sock ip -4 2>/dev/null | head -n 1)',
+  'ip4=$("$M/tailscale/tailscale" --socket=/data/adb/mihomo/run/tailscaled.sock ip -4 2>/dev/null | head -n 1)',
   'if [ -z "$ip4" ]; then ip4=$(printf %s "$self" | awk -F\'"TailscaleIPs":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*\\[[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1); fi',
   'echo "ts_ip=$ip4"',
-  't=$(cat /data/adb/box/mcp.token 2>/dev/null); if [ ${#t} -ge 8 ]; then echo "token_masked=$(printf %s "$t" | awk \'{print substr($0,1,4) "…" substr($0,length($0)-3)}\')"; else echo "token_masked="; fi'
+  't=$(cat /data/adb/mihomo/mcp.token 2>/dev/null); if [ ${#t} -ge 8 ]; then echo "token_masked=$(printf %s "$t" | awk \'{print substr($0,1,4) "…" substr($0,length($0)-3)}\')"; else echo "token_masked="; fi'
 ].join("\n");
 
 function listenPort() {
@@ -308,7 +308,7 @@ function configWriteEffective() {
 }
 
 function render() {
-  $("version").textContent = state.module_version ? ("版本 " + state.module_version) : "Box MCP";
+  $("version").textContent = state.module_version ? ("版本 " + state.module_version) : "Mihomo for Root";
   $("sw-mcp").checked = state.mcp_enable === "true";
   $("sw-ts").checked = state.tailscale_enable === "true";
   $("sw-write").checked = state.mcp_allow_write === "true";
@@ -381,14 +381,14 @@ function setKey(key, label, next, restartCmd) {
 }
 
 var RESTART_MCP_IF_RUNNING =
-  "p=$(cat /data/adb/box/run/mcp.pid 2>/dev/null); " +
-  "if [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null; then " + MODDIR + "/mcp/box.mcp restart; fi; true";
+  "p=$(cat /data/adb/mihomo/run/mcp.pid 2>/dev/null); " +
+  "if [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null; then " + MODDIR + "/mcp/mihomo.mcp restart; fi; true";
 
 $("sw-mcp").onchange = function () {
-  setKey("mcp_enable", "MCP 服务器", this.checked, MODDIR + "/mcp/box.mcp restart");
+  setKey("mcp_enable", "MCP 服务器", this.checked, MODDIR + "/mcp/mihomo.mcp restart");
 };
 $("sw-ts").onchange = function () {
-  setKey("tailscale_enable", "Tailscale", this.checked, MODDIR + "/tailscale/box.tailscale restart");
+  setKey("tailscale_enable", "Tailscale", this.checked, MODDIR + "/tailscale/mihomo.tailscale restart");
 };
 $("sw-write").onchange = function () {
   // Only restart MCP if it is currently running; toggling write
@@ -404,11 +404,11 @@ $("token-row").onclick = function () { tokenShown = !tokenShown; render(); };
 $("copy-row").onclick = function () {
   if (!hasBridge()) { msg("无 ksu 桥，无法读取令牌。"); return; }
   if (!confirm("复制包含完整令牌的客户端配置到剪贴板？令牌不会显示在页面上。")) return;
-  exec("cat /data/adb/box/mcp.token 2>/dev/null").then(function (r) {
+  exec("cat /data/adb/mihomo/mcp.token 2>/dev/null").then(function (r) {
     var token = (r.stdout || "").trim();
     if (!token) { msg("令牌未生成，先启用 MCP 服务器。"); return; }
     var cfg = JSON.stringify({
-      mcpServers: { box: { url: connAddr(), headers: { Authorization: "Bearer " + token } } }
+      mcpServers: { mihomo: { url: connAddr(), headers: { Authorization: "Bearer " + token } } }
     }, null, 2);
     function done() { msg("客户端配置已复制。"); }
     function fallback() {
@@ -420,7 +420,7 @@ $("copy-row").onclick = function () {
       var ok = false;
       try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
       document.body.removeChild(ta);
-      msg(ok ? "客户端配置已复制。" : "剪贴板不可用，请在终端查看 /data/adb/box/mcp.token 自行配置。");
+      msg(ok ? "客户端配置已复制。" : "剪贴板不可用，请在终端查看 /data/adb/mihomo/mcp.token 自行配置。");
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(cfg).then(done, fallback);
@@ -434,7 +434,7 @@ function runBackup(action, confirmText) {
   if (!hasBridge()) { msg("无 ksu 桥，无法执行备份。"); return; }
   if (!confirm(confirmText)) return;
   msg(action === "export" ? "正在导出备份…" : "正在导入备份并重启服务…");
-  exec("/data/adb/box/scripts/box.backup " + action + " 2>&1", 60000).then(function (r) {
+  exec("/data/adb/mihomo/scripts/mihomo.backup " + action + " 2>&1", 60000).then(function (r) {
     var out = (r.stdout || "").trim();
     msg(r.errno === 0 ? out.split("\n").slice(-3).join(" ") : "失败：" + out.split("\n").slice(-3).join(" "));
     refresh();
@@ -444,7 +444,7 @@ $("backup-export-row").onclick = function () {
   runBackup("export", "导出备份到 /sdcard/Download？备份包含 MCP 令牌、Tailscale 身份等密钥，切勿外传。");
 };
 $("backup-import-row").onclick = function () {
-  runBackup("import", "导入 Download 里最新的 box-backup*.tar.gz？将覆盖当前 settings、核心配置与密钥（当前文件会先备份），并重启核心/MCP/Tailscale。只导入自己导出的备份。");
+  runBackup("import", "导入 Download 里最新的 mihomo-backup*.tar.gz？将覆盖当前 settings、核心配置与密钥（当前文件会先备份），并重启核心/MCP/Tailscale。只导入自己导出的备份。");
 };
 
 // --- Segmented views: 状态 / 日志 / 节点 / 健康 ---
@@ -491,9 +491,9 @@ function switchView(name) {
 // page (URL paths after the host, token/secret/password/auth values,
 // Bearer credentials, tskey- keys), truncated to ~48KiB. ---
 function logFile() {
-  if (currentLog === "mcp") return "/data/adb/box/run/mcp.log";
-  if (currentLog === "tailscale") return "/data/adb/box/run/tailscaled.log";
-  return "/data/adb/box/run/mihomo.log";
+  if (currentLog === "mcp") return "/data/adb/mihomo/run/mcp.log";
+  if (currentLog === "tailscale") return "/data/adb/mihomo/run/tailscaled.log";
+  return "/data/adb/mihomo/run/mihomo.log";
 }
 var LOG_REDACT =
   "sed -E " +
@@ -510,8 +510,8 @@ function loadLog() {
             " | tail -c 49152; else echo \"（日志文件不存在: $f）\"; fi";
   exec(cmd).then(function (r) {
     $("log-text").textContent = (r.stdout || "").replace(/\s+$/, "") || "（日志为空）";
-    var box = $("log-text");
-    box.scrollTop = box.scrollHeight;
+    var mihomo = $("log-text");
+    mihomo.scrollTop = mihomo.scrollHeight;
   }).catch(function (e) { $("log-text").textContent = "读取日志失败: " + e; });
 }
 
@@ -558,7 +558,7 @@ function loadPeers() {
   }
   viewLoaded.peers = true;
   $("peer-list").innerHTML = '<div class="empty">读取中…</div>';
-  exec(MODDIR + "/tailscale/tailscale --socket=/data/adb/box/run/tailscaled.sock status --json 2>/dev/null")
+  exec(MODDIR + "/tailscale/tailscale --socket=/data/adb/mihomo/run/tailscaled.sock status --json 2>/dev/null")
     .then(function (r) {
       var data;
       try { data = JSON.parse(r.stdout || ""); }
@@ -598,19 +598,19 @@ function healthCmd() {
     'S=' + SETTINGS + '; M=' + MODDIR,
     'get() { sed -n "s/^$1=[\\"\']\\{0,1\\}\\([^\\"\']*\\)[\\"\']\\{0,1\\}.*/\\1/p" "$S" 2>/dev/null | head -n 1; }',
     'for k in bin_name network_mode mcp_enable tailscale_enable; do echo "$k=$(get $k)"; done',
-    'alive() { p=$(cat "/data/adb/box/run/$1" 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "$p"; else echo ""; fi; }',
-    'echo "core_pid=$(alive box.pid)"',
+    'alive() { p=$(cat "/data/adb/mihomo/run/$1" 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo "$p"; else echo ""; fi; }',
+    'echo "core_pid=$(alive mihomo.pid)"',
     'echo "mcp_pid=$(alive mcp.pid)"',
     'echo "monitor_pid=$(alive tailscale-monitor.pid)"',
     // Listening check via /proc/net/tcp{,6}: local port hex + state 0A.
     'listen() { h=$(printf %04X "$1"); awk -v p=":$h" \'$2 ~ p"$" && $4 == "0A" { f=1 } END { exit !f }\' /proc/net/tcp /proc/net/tcp6 2>/dev/null && echo true || echo false; }',
     'echo "controller_listen=$(listen ' + cp + ')"',
     'echo "mcp_listen_ok=$(listen ' + mp + ')"',
-    'j=$("$M/tailscale/tailscale" --socket=/data/adb/box/run/tailscaled.sock status --json 2>/dev/null)',
+    'j=$("$M/tailscale/tailscale" --socket=/data/adb/mihomo/run/tailscaled.sock status --json 2>/dev/null)',
     'echo "ts_backend=$(printf %s "$j" | tr \'\\n\' \' \' | awk -F\'"BackendState":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
     'for fam in 4 6; do if [ "$fam" = 6 ]; then out=$(ip -6 rule show 2>/dev/null); else out=$(ip rule show 2>/dev/null); fi; rc=$?; echo "ip${fam}_rc=$rc"; echo "ip${fam}_goto=$(printf %s "$out" | grep -c \'^5200:.*fwmark 0x80000/0xff0000 goto 10000\')"; echo "ip${fam}_shadowed=$(printf %s "$out" | grep -cE \'^(5210|5230|5250):\')"; done',
     'bin=mihomo',
-    'for spec in "audit:mcp-audit.log" "mcp:mcp.log" "tailscaled:tailscaled.log" "core:$bin.log"; do n=${spec%%:*}; f=${spec#*:}; if [ -f "/data/adb/box/run/$f" ]; then echo "log_${n}_size=$(wc -c < "/data/adb/box/run/$f" | tr -d \' \')"; echo "log_${n}_name=$f"; else echo "log_${n}_size=-1"; echo "log_${n}_name=$f"; fi; done'
+    'for spec in "audit:mcp-audit.log" "mcp:mcp.log" "tailscaled:tailscaled.log" "core:$bin.log"; do n=${spec%%:*}; f=${spec#*:}; if [ -f "/data/adb/mihomo/run/$f" ]; then echo "log_${n}_size=$(wc -c < "/data/adb/mihomo/run/$f" | tr -d \' \')"; echo "log_${n}_name=$f"; else echo "log_${n}_size=-1"; echo "log_${n}_name=$f"; fi; done'
   ].join("\n");
 }
 function fmtSize(n) {

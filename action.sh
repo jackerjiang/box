@@ -1,9 +1,9 @@
 #!/system/bin/sh
 
 # 变量定义
-box_dir="/data/adb/box"
-box_run="${box_dir}/run"
-box_pid="${box_run}/box.pid"
+mihomo_dir="/data/adb/mihomo"
+mihomo_run="${mihomo_dir}/run"
+mihomo_pid="${mihomo_run}/mihomo.pid"
 
 run_as_su() {
     su -c "$1"
@@ -11,18 +11,18 @@ run_as_su() {
 
 stop_service() {
     echo "服务正在关闭..."
-    run_as_su "${box_dir}/scripts/box.iptables disable"
-    run_as_su "${box_dir}/scripts/box.service stop"
+    run_as_su "${mihomo_dir}/scripts/mihomo.iptables disable"
+    run_as_su "${mihomo_dir}/scripts/mihomo.service stop"
 }
 
 start_service() {
     echo "服务正在启动，请稍候..."
-    run_as_su "${box_dir}/scripts/box.service start"
-    run_as_su "${box_dir}/scripts/box.iptables enable"
+    run_as_su "${mihomo_dir}/scripts/mihomo.service start"
+    run_as_su "${mihomo_dir}/scripts/mihomo.iptables enable"
 }
 
-if [ -f "${box_pid}" ]; then
-    PID=$(cat "${box_pid}")
+if [ -f "${mihomo_pid}" ]; then
+    PID=$(cat "${mihomo_pid}")
     if [ -e "/proc/${PID}" ]; then
         stop_service
     else

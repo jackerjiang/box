@@ -1,8 +1,8 @@
-# Box-mcp for Root
+# Mihomo for Root
 
-Box for Root mihomo 专用透明代理工具箱 + 内置 MCP Server + 系统级 Tailscale，让 AI 客户端经 tailnet 安全地诊断、运维和改配置你的 Android Root 代理。
+Mihomo for Root 是 mihomo 专用透明代理工具箱 + 内置 MCP Server + 系统级 Tailscale，让 AI 客户端经 tailnet 安全地诊断、运维和改配置你的 Android Root 代理。
 
-本仓库是 [boxproxy/box](https://github.com/boxproxy/box) 的 fork（模块名 **Box MCP**，作者 Jacker），在上游基础上新增 MCP 与 Tailscale 两部分，模块 ID 与上游相同（`box_for_root`），不能与上游版共存，安装即替换。更新源为本 fork 的 `update.json`，发布包见 [Releases](https://github.com/jackerjiang/box/releases)。
+本仓库源自 [boxproxy/box](https://github.com/boxproxy/box)（模块名 **Mihomo for Root**，作者 Jacker），在上游基础上新增 MCP 与 Tailscale 两部分；mcp29 起全改名：模块 ID `mihomo_for_root`、工作目录 `/data/adb/mihomo`、脚本 `mihomo.*`。从旧版（ID `box_for_root`、目录 `/data/adb/box`）升级时安装器自动迁移 settings、核心配置、MCP token 与 Tailscale 身份到新目录，旧目录保留作备份，确认正常后请在管理器卸载旧模块。更新源为本仓库的 `update.json`，发布包见 [Releases](https://github.com/jackerjiang/mihomo-for-root/releases)。
 
 ## 特性
 
@@ -14,15 +14,15 @@ Box for Root mihomo 专用透明代理工具箱 + 内置 MCP Server + 系统级 
 
 ## 安装
 
-1. 从 [Releases](https://github.com/jackerjiang/box/releases) 下载最新 `box-1.2.8-mcpXX.zip`（可选：`sha256sum -c SHA256SUMS` 核对）。
-2. 在 KernelSU / Magisk / APatch 中刷入模块 zip 并重启。刷入前建议备份现有 `/data/adb/box/` 配置；升级会保留 `settings.ini` 同名键、MCP token 与 Tailscale 身份。
+1. 从 [Releases](https://github.com/jackerjiang/mihomo-for-root/releases) 下载最新 `mihomo-for-root-1.2.8-mcpXX.zip`（可选：`sha256sum -c SHA256SUMS` 核对）。
+2. 在 KernelSU / Magisk / APatch 中刷入模块 zip 并重启。刷入前建议备份现有 `/data/adb/mihomo/` 配置；升级会保留 `settings.ini` 同名键、MCP token 与 Tailscale 身份。
 3. 打开模块 WebUI：
    - **开 MCP**：拨「MCP 服务器」开关（默认监听 `0.0.0.0:9979`）。按需再拨「运维写」「配置写」权限开关（默认关/跟随）。
    - **开 Tailscale**：拨「Tailscale」开关，首次需登录 tailnet（浏览器登录链接或 auth key，见 [docs/tailscale.md](docs/tailscale.md)）。
-   - **连接客户端**：在「连接信息」点「复制客户端配置」，把 `mcpServers.box` JSON 粘到 MCP 客户端；地址为 `http://<tailnet IP>:9979/mcp`，鉴权为 Bearer token。
+   - **连接客户端**：在「连接信息」点「复制客户端配置」，把 `mcpServers.mihomo` JSON 粘到 MCP 客户端；地址为 `http://<tailnet IP>:9979/mcp`，鉴权为 Bearer token。
 4. 之后更新走模块管理器自更新提示，或手动刷新版 zip。
 
-MCP 与 Tailscale 均**默认关闭**，需在 WebUI 或 `/data/adb/box/settings.ini` 显式开启（`mcp_enable` / `tailscale_enable`）。
+MCP 与 Tailscale 均**默认关闭**，需在 WebUI 或 `/data/adb/mihomo/settings.ini` 显式开启（`mcp_enable` / `tailscale_enable`）。
 
 ## MCP 工具清单（37）
 
@@ -63,11 +63,11 @@ MCP 与 Tailscale 均**默认关闭**，需在 WebUI 或 `/data/adb/box/settings
 | `close_connections` | 关闭连接（单条/按域名/全部） |
 | `clear_dns_cache` | 清 DNS 与 fake-ip 缓存 |
 | `reload_config` | 热重载核心配置（mihomo） |
-| `update_subscription` | 更新订阅（`box.tool subs`） |
-| `update_geo` | 更新 Geo 数据（`box.tool geox`） |
-| `update_cnip` | 更新 CN IP 列表（`box.tool upcnip`） |
+| `update_subscription` | 更新订阅（`mihomo.tool subs`） |
+| `update_geo` | 更新 Geo 数据（`mihomo.tool geox`） |
+| `update_cnip` | 更新 CN IP 列表（`mihomo.tool upcnip`） |
 | `restart_core` | 重启代理内核 |
-| `start_box` / `stop_box` | 启动 / 停止 Box（MCP 本身不受影响） |
+| `start_mihomo` / `stop_mihomo` | 启动 / 停止 Mihomo（MCP 本身不受影响） |
 | `restart_tailscale` | 重启内置 Tailscale（含路由修正） |
 
 ### 配置写（2，另需 `mcp_allow_config_write` 非 false）
@@ -81,14 +81,14 @@ MCP 与 Tailscale 均**默认关闭**，需在 WebUI 或 `/data/adb/box/settings
 
 ## Tailscale 说明
 
-- 系统级 root `tailscaled`（官方静态 arm64 二进制随包分发），状态与身份保存在 `/data/adb/box/tailscale-state/`，升级保留、卸载删除。
+- 系统级 root `tailscaled`（官方静态 arm64 二进制随包分发），状态与身份保存在 `/data/adb/mihomo/tailscale-state/`，升级保留、卸载删除。
 - 与透明代理共存：tailnet 网段与 MagicDNS 在捕获/DNS 劫持前豁免；Android ip rule 用 goto 影子（pref 5200）避开与 `tailscaled` 抢规则；monitor 守护登录与规则自愈；fake-ip + tproxy 下控制面经核心代理出站、自动注入 fake-ip-filter。
 - 支持 accept-routes、advertise-routes、exit node、自定义 control URL（Headscale）等 settings，详见 [docs/tailscale.md](docs/tailscale.md)。
 
 ## 安全说明
 
 - MCP 与 Tailscale **默认关闭**；写权限默认关，配置写可单独关（分级门控）。
-- MCP 需 Bearer token 鉴权（`/data/adb/box/mcp.token`，0600，升级保留），并有来源 CIDR 白名单（默认 tailnet + loopback）与鉴权失败限速。
+- MCP 需 Bearer token 鉴权（`/data/adb/mihomo/mcp.token`，0600，升级保留），并有来源 CIDR 白名单（默认 tailnet + loopback）与鉴权失败限速。
 - 只暴露白名单工具，无任意 shell/文件访问；输出脱敏订阅 URL、token、secret 等，整份配置读写用编号占位符，原文读需配置写权限并记审计。
 - MCP 启用时收口核心无鉴权 controller 暴露（改 loopback + secret，不覆盖用户自定义）。
 - 写操作串行执行并记审计日志（只记哈希/大小，不记内容）。
@@ -102,13 +102,13 @@ MCP 与 Tailscale 均**默认关闭**，需在 WebUI 或 `/data/adb/box/settings
 
 ## 项目结构
 
-模块工作目录：`/data/adb/box/`
+模块工作目录：`/data/adb/mihomo/`
 
 ```text
-/data/adb/box/
+/data/adb/mihomo/
 ├── bin/                # 代理核心与工具二进制
 ├── mihomo/             # mihomo 配置目录
-├── scripts/            # box.service / box.iptables / box.tool
+├── scripts/            # mihomo.service / mihomo.iptables / mihomo.tool
 ├── mcp/                # MCP 服务与生命周期脚本
 ├── tailscale/          # Tailscale 二进制与生命周期脚本
 ├── run/                # 运行时状态与日志

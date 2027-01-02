@@ -51,9 +51,9 @@ func (s *Server) toolGetHealth(ctx context.Context, _ map[string]any) (any, erro
 	}
 
 	add("core_process", func() (string, string) {
-		pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "box.pid"))
+		pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "mihomo.pid"))
 		if err != nil {
-			return "fail", fmt.Sprintf("核心 %s 未运行: 无 pid 文件 (run/box.pid)", bin)
+			return "fail", fmt.Sprintf("核心 %s 未运行: 无 pid 文件 (run/mihomo.pid)", bin)
 		}
 		pid, err := strconv.Atoi(strings.TrimSpace(string(pidData)))
 		if err != nil || pid <= 0 {
@@ -107,7 +107,7 @@ func (s *Server) toolGetHealth(ctx context.Context, _ map[string]any) (any, erro
 		if tsState == "Running" {
 			return "pass", "tailscaled BackendState=Running"
 		}
-		return "warn", fmt.Sprintf("tailscaled BackendState=%s (未上线; NeedsLogin 时用 box.tailscale login-url 登录)", tsState)
+		return "warn", fmt.Sprintf("tailscaled BackendState=%s (未上线; NeedsLogin 时用 mihomo.tailscale login-url 登录)", tsState)
 	})
 
 	add("tailscale_monitor", func() (string, string) {
@@ -116,7 +116,7 @@ func (s *Server) toolGetHealth(ctx context.Context, _ map[string]any) (any, erro
 		}
 		pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "tailscale-monitor.pid"))
 		if err != nil {
-			return "warn", "路由规则 monitor 未运行 (无 pid 文件): 网络切换/登录后 ip rule 不会自动修正, 执行 box.tailscale start 可启动"
+			return "warn", "路由规则 monitor 未运行 (无 pid 文件): 网络切换/登录后 ip rule 不会自动修正, 执行 mihomo.tailscale start 可启动"
 		}
 		pid, err := strconv.Atoi(strings.TrimSpace(string(pidData)))
 		if err != nil || pid <= 0 {
@@ -126,7 +126,7 @@ func (s *Server) toolGetHealth(ctx context.Context, _ map[string]any) (any, erro
 		if err != nil {
 			return "warn", fmt.Sprintf("monitor 进程不存在 (pid %d 已退出)", pid)
 		}
-		if !strings.Contains(strings.ReplaceAll(string(cmdline), "\x00", " "), "box.tailscale") ||
+		if !strings.Contains(strings.ReplaceAll(string(cmdline), "\x00", " "), "mihomo.tailscale") ||
 			!strings.Contains(strings.ReplaceAll(string(cmdline), "\x00", " "), "monitor") {
 			return "warn", fmt.Sprintf("monitor pid %d 已被其他进程复用", pid)
 		}
@@ -285,7 +285,7 @@ func (s *Server) checkIPRules(ctx context.Context, tsState string) (string, stri
 	}
 	if len(problems) > 0 {
 		return "fail", strings.Join(append(append(problems, warns...), infos...), "; ") +
-			"; monitor 应自动补回, 持续缺失可手动执行 /data/adb/modules/box_for_root/tailscale/box.tailscale fix-rules, 日志 /data/adb/box/run/tailscaled.log"
+			"; monitor 应自动补回, 持续缺失可手动执行 /data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale fix-rules, 日志 /data/adb/mihomo/run/tailscaled.log"
 	}
 	if ran == 0 || len(warns) > 0 {
 		return "warn", strings.Join(append(warns, infos...), "; ")
@@ -295,7 +295,7 @@ func (s *Server) checkIPRules(ctx context.Context, tsState string) (string, stri
 
 // checkTunBypass verifies the mangle TUN bypass chains exist (and,
 // with Tailscale on, carry the tailnet RETURN exemption). Chain
-// names mirror box.iptables tun_bypass_pre_chain/out_chain.
+// names mirror mihomo.iptables tun_bypass_pre_chain/out_chain.
 func (s *Server) checkTunBypass(ctx context.Context, st *Settings, tsEnabled bool) (string, string) {
 	type chainSpec struct {
 		bin    string
@@ -303,13 +303,13 @@ func (s *Server) checkTunBypass(ctx context.Context, st *Settings, tsEnabled boo
 		parent string
 	}
 	specs := []chainSpec{
-		{"iptables", "BOX_TUN_BYPASS_PRE", "PREROUTING"},
-		{"iptables", "BOX_TUN_BYPASS_OUT", "OUTPUT"},
+		{"iptables", "MIHOMO_TUN_BYPASS_PRE", "PREROUTING"},
+		{"iptables", "MIHOMO_TUN_BYPASS_OUT", "OUTPUT"},
 	}
 	if st.getBool("ipv6", false) {
 		specs = append(specs,
-			chainSpec{"ip6tables", "BOX_TUN_BYPASS6_PRE", "PREROUTING"},
-			chainSpec{"ip6tables", "BOX_TUN_BYPASS6_OUT", "OUTPUT"})
+			chainSpec{"ip6tables", "MIHOMO_TUN_BYPASS6_PRE", "PREROUTING"},
+			chainSpec{"ip6tables", "MIHOMO_TUN_BYPASS6_OUT", "OUTPUT"})
 	}
 	var problems, notes, present []string
 	for _, spec := range specs {
@@ -343,7 +343,7 @@ func (s *Server) checkTunBypass(ctx context.Context, st *Settings, tsEnabled boo
 		}
 	}
 	// Manual-routing table (pref 99 -> table 2025, mirrors
-	// box.iptables tun_route_pref/table): missing means marked
+	// mihomo.iptables tun_route_pref/table): missing means marked
 	// traffic falls back to main (proxy capture degraded, tailnet
 	// exemption unaffected) -> warn, not fail.
 	if ruleOut, ruleErr := s.runFixed(ctx, 3*time.Second, "ip", "rule", "show", "pref", "99"); ruleErr == nil &&

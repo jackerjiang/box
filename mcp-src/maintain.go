@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// Maintenance write tools (mcp9) wrapping box.tool fixed commands.
-// Verified box.tool behaviour (box/scripts/box.tool):
+// Maintenance write tools (mcp9) wrapping mihomo.tool fixed commands.
+// Verified mihomo.tool behaviour (mihomo/scripts/mihomo.tool):
 //   - subs: upsubs + reload when the core is running. mihomo downloads
 //     provider files and, with auto_modify_config=true, rewrites the
 //     proxy-providers section of the core config; renew=true replaces
@@ -51,7 +51,7 @@ func outputTail(s string, max int) string {
 }
 
 // maintainFailureMarkers are log fragments that mean the underlying
-// update failed even when box.tool's exit code was masked by the
+// update failed even when mihomo.tool's exit code was masked by the
 // trailing reload (geox/subs). Matching is deliberately narrow.
 var maintainFailureMarkers = []string{
 	"下载失败",
@@ -69,23 +69,23 @@ var maintainFailureMarkers = []string{
 
 func (s *Server) runMaintenance(ctx context.Context, tool, cmd string, timeout time.Duration, note string) (any, error) {
 	start := time.Now()
-	out, err := s.runScript(ctx, timeout, "box.tool", cmd)
+	out, err := s.runScript(ctx, timeout, "mihomo.tool", cmd)
 	clean := s.sanitizeMaintainOutput(out)
 	dur := time.Since(start)
 	if err != nil {
-		return nil, fmt.Errorf("%s (box.tool %s) 失败: %v; 输出尾部: %s",
+		return nil, fmt.Errorf("%s (mihomo.tool %s) 失败: %v; 输出尾部: %s",
 			tool, cmd, err, outputTail(clean, 800))
 	}
 	for _, marker := range maintainFailureMarkers {
 		if strings.Contains(clean, marker) {
-			return nil, fmt.Errorf("%s (box.tool %s) 退出码为 0 但输出含失败标记 %q (box.tool 的 reload 可能掩盖了更新失败); 输出尾部: %s",
+			return nil, fmt.Errorf("%s (mihomo.tool %s) 退出码为 0 但输出含失败标记 %q (mihomo.tool 的 reload 可能掩盖了更新失败); 输出尾部: %s",
 				tool, cmd, marker, outputTail(clean, 800))
 		}
 	}
 	return map[string]any{
 		"ok":          true,
 		"tool":        tool,
-		"command":     "box.tool " + cmd,
+		"command":     "mihomo.tool " + cmd,
 		"duration_ms": dur.Milliseconds(),
 		"output_tail": outputTail(clean, 4000),
 		"note":        note,
@@ -102,9 +102,9 @@ func (s *Server) toolUpdateSubscription(ctx context.Context, _ map[string]any) (
 		return nil, fmt.Errorf("%w; 未执行任何命令", err)
 	}
 	if !st.getBool("update_subscription", false) {
-		return nil, fmt.Errorf("settings.ini update_subscription=false, box.tool subs 会拒绝更新; 未执行任何命令。如需启用先改 settings.ini 该项")
+		return nil, fmt.Errorf("settings.ini update_subscription=false, mihomo.tool subs 会拒绝更新; 未执行任何命令。如需启用先改 settings.ini 该项")
 	}
-	note := "box.tool subs: 下载订阅并在核心运行时 reload。"
+	note := "mihomo.tool subs: 下载订阅并在核心运行时 reload。"
 	switch {
 	case st.getBool("renew", false):
 		note += " 注意 renew=true: 会用第一个订阅整份替换 mihomo 配置文件并重启核心。"
@@ -125,9 +125,9 @@ func (s *Server) toolUpdateGeo(ctx context.Context, _ map[string]any) (any, erro
 		return nil, fmt.Errorf("%w; 未执行任何命令", err)
 	}
 	if !st.getBool("update_geo", false) {
-		return nil, fmt.Errorf("settings.ini update_geo=false, box.tool geox 不会下载 Geo 数据 (且其退出码会被随后的 reload 掩盖); 未执行任何命令。如需启用先改 settings.ini 该项")
+		return nil, fmt.Errorf("settings.ini update_geo=false, mihomo.tool geox 不会下载 Geo 数据 (且其退出码会被随后的 reload 掩盖); 未执行任何命令。如需启用先改 settings.ini 该项")
 	}
-	note := "box.tool geox: 下载 mihomo 的 GeoIP/GeoSite 数据文件, 核心运行时随后 reload (不重启)。geosub 是 subs+geox 合并命令, 本工具不含订阅更新。"
+	note := "mihomo.tool geox: 下载 mihomo 的 GeoIP/GeoSite 数据文件, 核心运行时随后 reload (不重启)。geosub 是 subs+geox 合并命令, 本工具不含订阅更新。"
 	return s.runMaintenance(ctx, "update_geo", "geox", 180*time.Second, note)
 }
 
@@ -136,7 +136,7 @@ func (s *Server) toolUpdateCNIP(ctx context.Context, _ map[string]any) (any, err
 	if err != nil {
 		return nil, fmt.Errorf("read settings.ini: %w", err)
 	}
-	note := "box.tool upcnip: 按 settings 启用的族下载 CN IP 列表, 核心运行且 bypass_cn_ip=true 时重写入 cnip/cnip6 ipset; 不 reload/重启核心。"
+	note := "mihomo.tool upcnip: 按 settings 启用的族下载 CN IP 列表, 核心运行且 bypass_cn_ip=true 时重写入 cnip/cnip6 ipset; 不 reload/重启核心。"
 	if !st.getBool("bypass_cn_ip", false) {
 		note += " 当前 bypass_cn_ip=false, 本次为无操作 (不下载)。"
 	}

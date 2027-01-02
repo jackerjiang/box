@@ -92,7 +92,7 @@ func setupDiagServer(t *testing.T, allowWrite bool) (*Server, *[]string) {
 	srv.paths.ControllerURL = controller.URL
 
 	// Core config with dns section + a static proxy entry with secrets.
-	cfgDir := filepath.Join(srv.paths.BoxDir, "mihomo")
+	cfgDir := filepath.Join(srv.paths.MihomoDir, "mihomo")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +136,8 @@ proxy-groups:
 	if err := os.WriteFile(filepath.Join(srv.paths.runDir(), "mihomo.log"), []byte(coreLog), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// box.pid pointing at this test process for RSS.
-	if err := os.WriteFile(filepath.Join(srv.paths.runDir(), "box.pid"),
+	// mihomo.pid pointing at this test process for RSS.
+	if err := os.WriteFile(filepath.Join(srv.paths.runDir(), "mihomo.pid"),
 		[]byte(fmt.Sprintf("%d\n", os.Getpid())), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestDiagReadTools(t *testing.T) {
 	}
 	// node detail: placeholder present, provider node has no config entry
 	result = toolCall(t, srv, "get_node_detail", `{"name":"节点A"}`)
-	if !strings.Contains(toolText(result), "__BOX_REDACTED_") {
+	if !strings.Contains(toolText(result), "__MIHOMO_REDACTED_") {
 		t.Fatalf("node config entry not redacted with placeholder: %s", toolText(result))
 	}
 	result = toolCall(t, srv, "get_node_detail", `{"name":"节点B"}`)
@@ -343,7 +343,7 @@ func TestDiagUnsupportedCore(t *testing.T) {
 		{"update_subscription", `{}`},
 		{"update_geo", `{}`},
 		{"restart_core", `{}`},
-		{"start_box", `{}`},
+		{"start_mihomo", `{}`},
 	} {
 		result := toolCall(t, srv, tc.name, tc.args)
 		if result["isError"] != true || !strings.Contains(toolText(result), "other-core") ||

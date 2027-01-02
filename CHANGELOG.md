@@ -1,5 +1,5 @@
-#### Changelog 1.2.8-mcp28 - 02-01-2027
-- 只保留 mihomo，移除其他内核
+#### Changelog 1.2.8-mcp29 - 02-01-2027
+- 全改名 Mihomo for Root：模块 ID box_for_root 改 mihomo_for_root，工作目录 /data/adb/box 改 /data/adb/mihomo，脚本 box.service/box.tool/box.iptables/box.backup/box.mcp/box.tailscale 改 mihomo.*，MCP 工具 start_box/stop_box 改 start_mihomo/stop_mihomo，iptables 链 BOX_* 改 MIHOMO_*，脱敏占位符改 __MIHOMO_REDACTED_n__（旧占位符仍可恢复），备份改 mihomo-backup-*.tar.gz（旧 box-backup 仍可导入），仓库与 updateJson 改 jackerjiang/mihomo-for-root。customize.sh 检测旧 /data/adb/box 时自动迁移 settings.ini（键名 box_* 改 mihomo_*）、核心配置、mcp.token、controller-secret、tailscale.authkey 与 tailscale-state 到新目录，移除旧开机脚本，旧目录保留作备份不删除，确认正常后请在管理器卸载旧模块 box_for_root 并可手动删除旧目录。上游致谢 boxproxy/box 出处保留
 
 #### Changelog 1.2.8-mcp28 - 02-01-2027
 - 只保留 mihomo：移除 sing-box / xray / v2fly / hysteria / v2ray 支持，模块定位改为 mihomo 专用。settings.ini 的 bin_name 固定/只接受 mihomo，删除其他内核的订阅与配置文件路径等配置项；WebUI、README 与 docs 同步删除其他内核分支与文案。旧配置 bin_name 非 mihomo 会报错：升级前请把 bin_name 改回 mihomo，并把核心配置迁移到 mihomo/config.yaml（订阅改用 subscription_url_mihomo）

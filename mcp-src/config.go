@@ -15,7 +15,7 @@ import (
 // Paths holds filesystem locations. Defaults are the real Android paths;
 // environment overrides exist for local tests with mock directories.
 type Paths struct {
-	BoxDir        string
+	MihomoDir        string
 	ModuleDir     string
 	ScriptsDir    string
 	ControllerURL string
@@ -23,11 +23,11 @@ type Paths struct {
 
 func loadPaths() Paths {
 	p := Paths{
-		BoxDir:        envOr("BOX_MCP_BOX_DIR", "/data/adb/box"),
-		ModuleDir:     envOr("BOX_MCP_MODULE_DIR", "/data/adb/modules/box_for_root"),
-		ControllerURL: os.Getenv("BOX_MCP_CONTROLLER_URL"), // empty = derive from core config
+		MihomoDir:        envOr("MIHOMO_MCP_MIHOMO_DIR", "/data/adb/mihomo"),
+		ModuleDir:     envOr("MIHOMO_MCP_MODULE_DIR", "/data/adb/modules/mihomo_for_root"),
+		ControllerURL: os.Getenv("MIHOMO_MCP_CONTROLLER_URL"), // empty = derive from core config
 	}
-	p.ScriptsDir = envOr("BOX_MCP_SCRIPTS_DIR", filepath.Join(p.BoxDir, "scripts"))
+	p.ScriptsDir = envOr("MIHOMO_MCP_SCRIPTS_DIR", filepath.Join(p.MihomoDir, "scripts"))
 	return p
 }
 
@@ -38,10 +38,10 @@ func envOr(key, def string) string {
 	return def
 }
 
-func (p Paths) settingsPath() string { return filepath.Join(p.BoxDir, "settings.ini") }
-func (p Paths) tokenPath() string    { return filepath.Join(p.BoxDir, "mcp.token") }
-func (p Paths) secretPath() string   { return filepath.Join(p.BoxDir, "mcp.controller-secret") }
-func (p Paths) runDir() string       { return filepath.Join(p.BoxDir, "run") }
+func (p Paths) settingsPath() string { return filepath.Join(p.MihomoDir, "settings.ini") }
+func (p Paths) tokenPath() string    { return filepath.Join(p.MihomoDir, "mcp.token") }
+func (p Paths) secretPath() string   { return filepath.Join(p.MihomoDir, "mcp.controller-secret") }
+func (p Paths) runDir() string       { return filepath.Join(p.MihomoDir, "run") }
 func (p Paths) auditPath() string    { return filepath.Join(p.runDir(), "mcp-audit.log") }
 func (p Paths) modulePropPath() string {
 	return filepath.Join(p.ModuleDir, "module.prop")
@@ -50,7 +50,7 @@ func (p Paths) tailscaleBinPath() string {
 	return filepath.Join(p.ModuleDir, "tailscale", "tailscale")
 }
 func (p Paths) tailscaleScriptPath() string {
-	return filepath.Join(p.ModuleDir, "tailscale", "box.tailscale")
+	return filepath.Join(p.ModuleDir, "tailscale", "mihomo.tailscale")
 }
 func (p Paths) tailscaleSocketPath() string {
 	return filepath.Join(p.runDir(), "tailscaled.sock")
@@ -234,7 +234,7 @@ func cidrsEqual(a, b []*net.IPNet) bool {
 }
 
 // applyHotSettings re-applies the settings that are safe to change
-// while box-mcp keeps running (mcp22): mcp_allow_write,
+// while mihomo-mcp keeps running (mcp22): mcp_allow_write,
 // mcp_allow_config_write and mcp_allow_cidrs. It is called before
 // every request so hand-editing settings.ini (or update_config_file
 // target=settings) takes effect without restarting MCP -- before
@@ -244,7 +244,7 @@ func cidrsEqual(a, b []*net.IPNet) bool {
 // and is reported in ReloadWarning instead of silently flipping
 // permissions. mcp_enable / mcp_listen / mcp_lockdown_controller
 // and the bearer token are NOT hot-reloaded: they need an MCP
-// restart (box.mcp restart), as documented in docs/mcp.md.
+// restart (mihomo.mcp restart), as documented in docs/mcp.md.
 // Returns whether any effective value changed.
 func (cfg *MCPConfig) applyHotSettings(s *Settings) bool {
 	var warnings []string

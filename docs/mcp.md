@@ -1,8 +1,8 @@
 # MCP 服务使用说明
 
-Box for Root（mihomo 专用）内置了一个 MCP（Model Context Protocol）Server，
+Mihomo for Root（mihomo 专用，fork 自 boxproxy/box）内置了一个 MCP（Model Context Protocol）Server，
 让 AI 客户端（如 Muse）能远程诊断和维护这台设备上的 mihomo 代理：
-看策略组与落点、实时连接、规则、流量、日志，切节点/模式，启停 Box 等。
+看策略组与落点、实时连接、规则、流量、日志，切节点/模式，启停 Mihomo 等。
 mcp28 起已移除 sing-box / xray / v2fly / hysteria / v2ray 支持，
 `settings.ini` 的 `bin_name` 非 `mihomo` 会报错。
 
@@ -42,16 +42,16 @@ mcp28 起已移除 sing-box / xray / v2fly / hysteria / v2ray 支持，
 
 1. 设备加入你的 Tailscale 网络并保持在线（可用模块内置的
    Tailscale，见 docs/tailscale.md；也可继续用官方 App）。
-2. 编辑 `/data/adb/box/settings.ini`，把 `mcp_enable="false"` 改为 `"true"`。
+2. 编辑 `/data/adb/mihomo/settings.ini`，把 `mcp_enable="false"` 改为 `"true"`。
    如需写操作，再把 `mcp_allow_write` 改为 `"true"`（建议先只读用几天）。
    只想放行运维写、不想让 AI 改整份配置时，再把
    `mcp_allow_config_write` 改为 `"false"`（默认 `inherit` 表示跟随
    `mcp_allow_write`，即含整份配置写）。
 3. 重启设备，或以 root 执行：
-   `/data/adb/modules/box_for_root/mcp/box.mcp restart`
+   `/data/adb/modules/mihomo_for_root/mcp/mihomo.mcp restart`
 4. 获取 token（root 执行，本地查看，不要截图或粘贴到聊天软件）：
-   `/data/adb/modules/box_for_root/mcp/box.mcp token`
-   token 首次启用时自动生成，存在 `/data/adb/box/mcp.token`（0600），
+   `/data/adb/modules/mihomo_for_root/mcp/mihomo.mcp token`
+   token 首次启用时自动生成，存在 `/data/adb/mihomo/mcp.token`（0600），
    升级模块不会变化。
 5. 在 AI 客户端里添加远程 MCP Server：
    - URL：`http://<设备 Tailscale IP 或 MagicDNS 名>:9979/mcp`
@@ -61,11 +61,11 @@ mcp28 起已移除 sing-box / xray / v2fly / hysteria / v2ray 支持，
 ## 管理命令
 
 ```sh
-su -c /data/adb/modules/box_for_root/mcp/box.mcp status   # 状态
-su -c /data/adb/modules/box_for_root/mcp/box.mcp start    # 启动
-su -c /data/adb/modules/box_for_root/mcp/box.mcp stop     # 停止
-su -c /data/adb/modules/box_for_root/mcp/box.mcp restart  # 改 mcp_enable/mcp_listen/token 后重启生效
-su -c /data/adb/modules/box_for_root/mcp/box.mcp token    # 查看/生成 token
+su -c /data/adb/modules/mihomo_for_root/mcp/mihomo.mcp status   # 状态
+su -c /data/adb/modules/mihomo_for_root/mcp/mihomo.mcp start    # 启动
+su -c /data/adb/modules/mihomo_for_root/mcp/mihomo.mcp stop     # 停止
+su -c /data/adb/modules/mihomo_for_root/mcp/mihomo.mcp restart  # 改 mcp_enable/mcp_listen/token 后重启生效
+su -c /data/adb/modules/mihomo_for_root/mcp/mihomo.mcp token    # 查看/生成 token
 ```
 
 `mcp_allow_write`、`mcp_allow_config_write`、`mcp_allow_cidrs` 热重读：
@@ -74,7 +74,7 @@ MCP 每次请求前重读 settings.ini，改后下次请求即生效，无需重
 （非法布尔/CIDR）或文件不可读时保留旧值，并在 `/healthz` /
 `get_overview` / `get_health` 的 `settings_reload_warning` 中警告。
 `mcp_enable`、`mcp_listen`、`mcp_lockdown_controller` 与 token
-仍需 `/data/adb/modules/box_for_root/mcp/box.mcp restart`（或重启设备）才生效。
+仍需 `/data/adb/modules/mihomo_for_root/mcp/mihomo.mcp restart`（或重启设备）才生效。
 
 ## 本机验证
 
@@ -82,7 +82,7 @@ MCP 每次请求前重读 settings.ini，改后下次请求即生效，无需重
 截图或粘贴到聊天软件）：
 
 ```sh
-TOKEN=$(cat /data/adb/box/mcp.token)
+TOKEN=$(cat /data/adb/mihomo/mcp.token)
 # 健康检查：应返回 {"status":"ok","version":"<模块版本>",...}
 busybox wget -qO- --header="Authorization: Bearer $TOKEN" http://127.0.0.1:9979/healthz
 # 无 token 应被拒绝（401，wget 报错退出即为预期）
@@ -94,7 +94,7 @@ busybox wget -qO- http://127.0.0.1:9979/healthz
 busybox nc 手工拼 HTTP 请求：
 
 ```sh
-TOKEN=$(cat /data/adb/box/mcp.token)
+TOKEN=$(cat /data/adb/mihomo/mcp.token)
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 printf 'POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' \
   "$TOKEN" "${#BODY}" "$BODY" | busybox nc 127.0.0.1 9979
@@ -108,11 +108,11 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
 ## 彻底关闭
 
 把 `settings.ini` 中 `mcp_enable` 改回 `"false"` 并重启设备；
-或立即执行 `/data/adb/modules/box_for_root/mcp/box.mcp stop`（重启后若 `mcp_enable` 仍为 true 会再次启动）。
+或立即执行 `/data/adb/modules/mihomo_for_root/mcp/mihomo.mcp stop`（重启后若 `mcp_enable` 仍为 true 会再次启动）。
 
 ## token 轮换
 
-删掉 `/data/adb/box/mcp.token` 后执行 `/data/adb/modules/box_for_root/mcp/box.mcp restart`，
+删掉 `/data/adb/mihomo/mcp.token` 后执行 `/data/adb/modules/mihomo_for_root/mcp/mihomo.mcp restart`，
 会生成新 token，旧 token 立即失效。怀疑 token 泄露时这样做，
 并同步更新客户端的安全存储。
 
@@ -128,8 +128,8 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
 写（16 个，需 `mcp_allow_write="true"`）：`select_policy`、`set_mode`、
 `test_delay`、`update_provider`、`close_connections`、`clear_dns_cache`、
 `reload_config`、`update_subscription`、`update_geo`、`update_cnip`、
-`restart_core`、`restart_tailscale`、`start_box`、
-`stop_box`、`update_config_file`、`restore_config_backup`。共 37 个工具
+`restart_core`、`restart_tailscale`、`start_mihomo`、
+`stop_mihomo`、`update_config_file`、`restore_config_backup`。共 37 个工具
 （其中 `update_config_file`、`restore_config_backup` 还需配置级写权限，
 见下文分级说明）。
 
@@ -156,7 +156,7 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   定位本地缓存文件求值：behavior
   classical/domain/ipcidr、format yaml/text/mrs 支持（mrs 仅
   domain/ipcidr，本地解 zstd+succinct trie/range 求值；provider
-  路径必须在 box 目录下，文件上限
+  路径必须在 mihomo 目录下，文件上限
   8MiB/20 万条目，解析结果按 mtime 缓存）。返回首个确定命中
   （含 `matched_detail` 说明命中的 provider 条目）与策略链当前
   落点。GEOIP/GEOSITE、provider
@@ -171,18 +171,18 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   `definite_note`；显式传参优先，`assume_defaults=false` 关闭
   自动补全（恢复只按显式输入求值）。process/in_type 不假设。
   实际命中以 `get_connections` 的 rule/chains 为准。
-- `update_subscription`（写）：`box.tool subs` 更新订阅，核心运行时
+- `update_subscription`（写）：`mihomo.tool subs` 更新订阅，核心运行时
   随后 reload。副作用注意：`auto_modify_config=true` 时
   重写 mihomo 配置的 proxy-providers 段；`renew=true` 时整份替换
   mihomo 配置并重启核心。
   `update_subscription=false` 或 `bin_name` 非 `mihomo` 时直接拒绝
   不执行。最长约 180 秒。
-- `update_geo`（写）：`box.tool geox` 下载 mihomo GeoIP/GeoSite
+- `update_geo`（写）：`mihomo.tool geox` 下载 mihomo GeoIP/GeoSite
   数据，核心运行时随后 reload（不重启）；不含订阅更新
   （`geosub` 合并命令未包装）。`update_geo=false` 时直接拒绝
   不执行（该命令退出码会被随后的 reload 掩盖，工具另以输出
   失败标记判定成败）。最长约 180 秒。
-- `update_cnip`（写）：`box.tool upcnip` 按 settings 启用的族下载
+- `update_cnip`（写）：`mihomo.tool upcnip` 按 settings 启用的族下载
   CN IP 列表，核心运行且 `bypass_cn_ip=true` 时重写入
   cnip/cnip6 ipset；不 reload/重启核心，未启用时为无操作成功。
   最长约 120 秒。三者均为运维级写权限
@@ -212,7 +212,7 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
 依赖 controller API 的工具面向 mihomo；`bin_name` 非 `mihomo`
 的旧配置会报错，请改回 `mihomo`（见文首已移除说明）。
 
-写操作会记录审计日志到 `/data/adb/box/run/mcp-audit.log`（参数脱敏，
+写操作会记录审计日志到 `/data/adb/mihomo/run/mcp-audit.log`（参数脱敏，
 配置写入只记新旧哈希与备份名、不记内容），鉴权失败也会记录来源 IP
 （限速后只记首条与汇总，见上文）。日志轮转：审计日志、`mcp.log`、
 `tailscaled.log` 均按 1MiB 轮转并保留 `.1`/`.2` 两份；核心日志
@@ -228,7 +228,7 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   上限 2MiB，返回含路径、大小、sha256、修改时间。
 - **默认脱敏**（`redact=true`）：secret / password / uuid / token 类
   值与订阅 URL 的凭据（userinfo、长路径、query）被替换为
-  `__BOX_REDACTED_1__`、`__BOX_REDACTED_2__`… 占位符（按出现顺序
+  `__MIHOMO_REDACTED_1__`、`__MIHOMO_REDACTED_2__`… 占位符（按出现顺序
   编号，主机名保留可见）。`redact=false` 返回未脱敏原文并记审计
   日志——订阅链接与 secret 会离开手机，非必要不要用；原文读属
   配置级权限，需要 `mcp_allow_write="true"` 且
@@ -244,7 +244,7 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   `-t` 校验；settings 是被 source 的 shell 脚本，做
   sh -n 语法检查（兼容 if/mkdir/数组等 shell 段）——校验不过不替换任何文件，错误信息里的
   配置片段同样脱敏。校验通过后把旧文件备份到
-  `/data/adb/box/run/config-backups/`（每 target 保留最近 10 份，
+  `/data/adb/mihomo/run/config-backups/`（每 target 保留最近 10 份，
   0600），再原子替换并保留原权限/属主。
 - `expected_sha256`（可选）：传 `get_config_file` 返回的 sha256
   做乐观并发控制。当前文件与预期不一致（已被他人改动）时，在
@@ -252,7 +252,7 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   不传保持原行为。
 - `dry_run=true`：完成占位符恢复与校验并返回脱敏 diff 摘要
   （增删行数、最多 200 行/16KiB，敏感值统一显示
-  `__BOX_REDACTED__`，占位符编号归一化不产生噪声；只改
+  `__MIHOMO_REDACTED__`，占位符编号归一化不产生噪声；只改
   secret/订阅值时 diff 不显示其内容），但不写文件、不备份、
   不 reload。审计只记哈希与结果，不记 diff 原文。
 - `reload=true`：写入后重启核心并做健康检查——进程存活，且
@@ -304,9 +304,9 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
 
 ## 常见问题
 
-- **连不上**：确认设备 Tailscale 在线、`/data/adb/modules/box_for_root/mcp/box.mcp status` 显示运行中、
+- **连不上**：确认设备 Tailscale 在线、`/data/adb/modules/mihomo_for_root/mcp/mihomo.mcp status` 显示运行中、
   客户端来源 IP 在 `mcp_allow_cidrs` 内、token 正确。日志在
-  `/data/adb/box/run/mcp.log` 与 `mcp-audit.log`。
+  `/data/adb/mihomo/run/mcp.log` 与 `mcp-audit.log`。
 - **get_overview 里 controller_ok=false**：看同返回的 `controller_addr`
   （MCP 实际拨的地址）、`controller_source`（地址来源：哪个核心配置
   文件，或 default 回退）和 `controller_error`（失败分类：

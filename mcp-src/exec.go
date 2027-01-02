@@ -16,10 +16,10 @@ type commandRunner func(ctx context.Context, path string, args ...string) (strin
 
 func (s *Server) defaultRunner(ctx context.Context, path string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Dir = s.paths.BoxDir
+	cmd.Dir = s.paths.MihomoDir
 	cmd.Env = []string{
 		"PATH=/data/adb/magisk:/data/adb/ksu/bin:/data/adb/ap/bin:/system/bin:/usr/bin:/bin",
-		"HOME=" + s.paths.BoxDir,
+		"HOME=" + s.paths.MihomoDir,
 	}
 	out, err := cmd.CombinedOutput()
 	text := truncateOutput(string(out), 64<<10)
@@ -42,10 +42,10 @@ func (s *Server) runFixed(ctx context.Context, timeout time.Duration, path strin
 	return out, err
 }
 
-// runScript runs one of the whitelisted Box scripts with fixed arguments.
+// runScript runs one of the whitelisted Mihomo scripts with fixed arguments.
 func (s *Server) runScript(ctx context.Context, timeout time.Duration, script string, args ...string) (string, error) {
 	switch script {
-	case "box.service", "box.iptables", "box.tool":
+	case "mihomo.service", "mihomo.iptables", "mihomo.tool":
 	default:
 		return "", fmt.Errorf("script not whitelisted: %s", script)
 	}
