@@ -52,32 +52,40 @@ chain_exists() {
 # 失败一律 || true 强制成功，规则没装上也报「创建完成」。现计数
 # 汇总，enable 结束时非零退出并打汇总日志（前几条逐条打）。
 rule_fail_count=0
+# note_rule_failure <stderr> <table> <args...>: stderr 一并入日志
+# (mcp34)，此前只记命令本身，真机失败定不了性（NAT_DNS_FORWARD
+# PREROUTING 跳转被拒，日志无内核报错原文）。
 note_rule_failure() {
+  local fail_stderr="$1"
+  shift
   rule_fail_count=$((rule_fail_count + 1))
   if [ "${rule_fail_count}" -le 5 ]; then
-    log Error "iptables 规则下发失败: ${iptables} -t $*"
+    fail_stderr=$(printf '%s' "${fail_stderr}" | busybox tr '\n' ' ' | busybox cut -c1-200)
+    log Error "iptables 规则下发失败: ${iptables} -t $*${fail_stderr:+ | stderr: ${fail_stderr}}"
   fi
 }
 
 ensure_chain() {
   local table_name="$1"
   local chain_name="$2"
+  local err
   # -N 在链已存在时必然失败，属预期，不计数；-F 失败是真失败。
   ${iptables} -t "${table_name}" -N "${chain_name}" >/dev/null 2>&1 || true
-  if ! ${iptables} -t "${table_name}" -F "${chain_name}" >/dev/null 2>&1; then
-    note_rule_failure "${table_name}" "-F" "${chain_name}"
-  fi
+  err=$(${iptables} -t "${table_name}" -F "${chain_name}" 2>&1 >/dev/null) || {
+    note_rule_failure "${err}" "${table_name}" "-F" "${chain_name}"
+  }
 }
 
 ensure_jump() {
   local table_name="$1"
   local parent_chain="$2"
   local target_chain="$3"
+  local err
   if ! ${iptables} -t "${table_name}" -C "${parent_chain}" -j "${target_chain}" >/dev/null 2>&1; then
-    if ! ${iptables} -t "${table_name}" -I "${parent_chain}" -j "${target_chain}"; then
-      note_rule_failure "${table_name}" "-I" "${parent_chain} -j ${target_chain}"
+    err=$(${iptables} -t "${table_name}" -I "${parent_chain}" -j "${target_chain}" 2>&1 >/dev/null) || {
+      note_rule_failure "${err}" "${table_name}" "-I" "${parent_chain} -j ${target_chain}"
       return 1
-    fi
+    }
   fi
 }
 
@@ -109,48 +117,50 @@ cleanup_chain() {
 ensure_rule_append() {
   local table_name="$1"
   local chain_name="$2"
+  local err
   shift 2
   # 自定义链每次启动都会先清空，直接追加即可，避免重复做 -C 检查。
   # 内置链仍需保留检查，避免规则重复累积。
   if is_box_custom_chain "${chain_name}"; then
-    if ! ${iptables} -t "${table_name}" -A "${chain_name}" "$@" >/dev/null 2>&1; then
-      note_rule_failure "${table_name}" "-A" "${chain_name} $*"
+    err=$(${iptables} -t "${table_name}" -A "${chain_name}" "$@" 2>&1 >/dev/null) || {
+      note_rule_failure "${err}" "${table_name}" "-A" "${chain_name} $*"
       return 1
-    fi
+    }
     return 0
   fi
   if ! ${iptables} -t "${table_name}" -C "${chain_name}" "$@" >/dev/null 2>&1; then
-    if ! ${iptables} -t "${table_name}" -A "${chain_name}" "$@"; then
-      note_rule_failure "${table_name}" "-A" "${chain_name} $*"
+    err=$(${iptables} -t "${table_name}" -A "${chain_name}" "$@" 2>&1 >/dev/null) || {
+      note_rule_failure "${err}" "${table_name}" "-A" "${chain_name} $*"
       return 1
-    fi
+    }
   fi
 }
 
 ensure_rule_insert() {
   local table_name="$1"
   local chain_name="$2"
+  local err
   shift 2
   # 自定义链每次启动都会先清空，直接插入即可，避免重复做 -C 检查。
   if is_box_custom_chain "${chain_name}"; then
-    if ! ${iptables} -t "${table_name}" -I "${chain_name}" "$@" >/dev/null 2>&1; then
-      note_rule_failure "${table_name}" "-I" "${chain_name} $*"
+    err=$(${iptables} -t "${table_name}" -I "${chain_name}" "$@" 2>&1 >/dev/null) || {
+      note_rule_failure "${err}" "${table_name}" "-I" "${chain_name} $*"
       return 1
-    fi
+    }
     return 0
   fi
   if ! ${iptables} -t "${table_name}" -C "${chain_name}" "$@" >/dev/null 2>&1; then
-    if ! ${iptables} -t "${table_name}" -I "${chain_name}" "$@"; then
-      note_rule_failure "${table_name}" "-I" "${chain_name} $*"
+    err=$(${iptables} -t "${table_name}" -I "${chain_name}" "$@" 2>&1 >/dev/null) || {
+      note_rule_failure "${err}" "${table_name}" "-I" "${chain_name} $*"
       return 1
-    fi
+    }
   fi
 }
 
 is_box_custom_chain() {
   local chain_name="$1"
   case "${chain_name}" in
-    BOX_*|DIVERT|LOCAL_IP_V4|LOCAL_IP_V6|NAT_DNS_HIJACK|NAT_DNS_HIJACK6|NAT_DNS_FORWARD|NAT_DNS_FORWARD6|MIHOMO_DNS_EXTERNAL|MIHOMO_DNS_LOCAL|AP_* )
+    BOX_*|DIVERT|LOCAL_IP_V4|LOCAL_IP_V6|NAT_DNS_*|MIHOMO_DNS_EXTERNAL|MIHOMO_DNS_LOCAL|AP_* )
       return 0
       ;;
     *)
@@ -567,14 +577,25 @@ apply_capability_downgrades() {
   log_capabilities
 }
 
-setup_nat_dns_hijack() {
+# NAT DNS 链拆分（mcp34）：owner 匹配只适用于 OUTPUT 钩子，
+# nftables 校验钩子兼容性，含 owner 规则的链不允许从 nat
+# PREROUTING 跳入（真机 NAT_DNS_FORWARD 跳转确定性被拒，热点
+# 转发 DNS 劫持一直没生效，mcp32 失败计数才报出来）。拆两条：
+# <base>_PRE 挂 PREROUTING（无 owner 规则，管热点/转发流量），
+# <base> 挂 OUTPUT（含核心进程 owner 旁路，管本机流量；核心
+# 本机发出的 DNS 只走 OUTPUT，旁路语义不变）。
+populate_nat_dns_chain() {
   local chain_name="$1"
   local dns_port="$2"
   local family="$3"
+  local include_owner="$4"
+  local include_tcp="$5"
 
   ensure_chain nat "${chain_name}"
-  if ! add_core_bypass_rule nat "${chain_name}" -I; then
-    [ "${iptables}" = "$IPV" ] && log Warning "DNS 核心进程旁路失败，owner 匹配不可用，可能导致 DNS 回环。"
+  if [ "${include_owner}" = "true" ]; then
+    if ! add_core_bypass_rule nat "${chain_name}" -I; then
+      [ "${iptables}" = "$IPV" ] && log Warning "DNS 核心进程旁路失败，owner 匹配不可用，可能导致 DNS 回环。"
+    fi
   fi
   if [ "${family}" = "4" ] && [ "${ignore_ap_list}" != "" ]; then
     for ignore in ${ignore_ap_list[@]} ; do
@@ -582,14 +603,32 @@ setup_nat_dns_hijack() {
     done
   fi
   append_tailscale_bypass_rules nat "${chain_name}"
-  if dns_tcp_enabled; then
+  if [ "${include_tcp}" = "true" ] && dns_tcp_enabled; then
     ensure_rule_append nat "${chain_name}" -p tcp --dport 53 -j REDIRECT --to-ports "${dns_port}"
   fi
   if dns_udp_enabled; then
     ensure_rule_append nat "${chain_name}" -p udp --dport 53 -j REDIRECT --to-ports "${dns_port}"
   fi
-  ensure_jump nat PREROUTING "${chain_name}"
-  ensure_jump nat OUTPUT "${chain_name}"
+}
+
+setup_nat_dns_split() {
+  local base_chain="$1"
+  local dns_port="$2"
+  local family="$3"
+  local include_tcp="$4"
+  local pre_chain="${base_chain}_PRE"
+
+  populate_nat_dns_chain "${pre_chain}" "${dns_port}" "${family}" false "${include_tcp}"
+  populate_nat_dns_chain "${base_chain}" "${dns_port}" "${family}" true "${include_tcp}"
+  ensure_jump nat PREROUTING "${pre_chain}"
+  ensure_jump nat OUTPUT "${base_chain}"
+  # 升级清理：旧版 PREROUTING 直接跳含 owner 的 <base>（多数内核
+  # 拒绝、个别可能放行），残留跳转会与 _PRE 重复劫持，删掉。
+  del_jump_if_exists nat PREROUTING "${base_chain}"
+}
+
+setup_nat_dns_hijack() {
+  setup_nat_dns_split "$1" "$2" "$3" true
 }
 
 dns_mode_is_redirect() {
@@ -984,25 +1023,7 @@ dns_should_use_mihomo_forward() {
 }
 
 setup_nat_dns_forward() {
-  local chain_name="$1"
-  local dns_port="$2"
-  local family="$3"
-
-  ensure_chain nat "${chain_name}"
-  if ! add_core_bypass_rule nat "${chain_name}" -I; then
-    [ "${iptables}" = "$IPV" ] && log Warning "DNS 转发核心进程旁路失败，owner 匹配不可用，可能导致 DNS 回环。"
-  fi
-  if [ "${family}" = "4" ] && [ "${ignore_ap_list}" != "" ]; then
-    for ignore in ${ignore_ap_list[@]} ; do
-      ensure_rule_append nat "${chain_name}" -i "${ignore}" -j RETURN
-    done
-  fi
-  append_tailscale_bypass_rules nat "${chain_name}"
-  if dns_udp_enabled; then
-    ensure_rule_append nat "${chain_name}" -p udp --dport 53 -j REDIRECT --to-ports "${dns_port}"
-  fi
-  ensure_jump nat PREROUTING "${chain_name}"
-  ensure_jump nat OUTPUT "${chain_name}"
+  setup_nat_dns_split "$1" "$2" "$3" false
 }
 
 ensure_dns_nat_hijack() {
@@ -1540,21 +1561,20 @@ cleanup_quic_block_rules() {
 }
 
 cleanup_dns_nat_hijack_chains() {
+  local base_chain
   if [ "${iptables}" = "$IPV" ]; then
-    del_jump_silent nat PREROUTING NAT_DNS_HIJACK
-    del_jump_silent nat OUTPUT NAT_DNS_HIJACK
-    cleanup_chain_fast nat NAT_DNS_HIJACK
-    del_jump_silent nat PREROUTING NAT_DNS_FORWARD
-    del_jump_silent nat OUTPUT NAT_DNS_FORWARD
-    cleanup_chain_fast nat NAT_DNS_FORWARD
+    set -- NAT_DNS_HIJACK NAT_DNS_FORWARD
   else
-    del_jump_silent nat PREROUTING NAT_DNS_HIJACK6
-    del_jump_silent nat OUTPUT NAT_DNS_HIJACK6
-    cleanup_chain_fast nat NAT_DNS_HIJACK6
-    del_jump_silent nat PREROUTING NAT_DNS_FORWARD6
-    del_jump_silent nat OUTPUT NAT_DNS_FORWARD6
-    cleanup_chain_fast nat NAT_DNS_FORWARD6
+    set -- NAT_DNS_HIJACK6 NAT_DNS_FORWARD6
   fi
+  for base_chain in "$@"; do
+    del_jump_silent nat PREROUTING "${base_chain}_PRE"
+    del_jump_silent nat OUTPUT "${base_chain}"
+    # 旧版残留：PREROUTING 直跳含 owner 的 <base>
+    del_jump_silent nat PREROUTING "${base_chain}"
+    cleanup_chain_fast nat "${base_chain}_PRE"
+    cleanup_chain_fast nat "${base_chain}"
+  done
 }
 
 cleanup_legacy_mihomo_dns_chains() {

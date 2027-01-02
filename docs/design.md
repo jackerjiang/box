@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp32（versionCode 2027010205）。
+> 状态截至 1.2.8-mcp40（versionCode 2027010213）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -36,7 +36,7 @@
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp32.zip`（多内核 mcp27 代码 + 防断网门控与假成功修复；mcp28 只-mihomo 与 mcp29 改名 Mihomo for Root 已撤销，mcp30/mcp31 为恢复版）：
+- 当前包 `box-1.2.8-mcp40.zip`（mcp32 代码 + mcp34 NAT DNS 链拆分；mcp33 全局锁真机自死锁、mcp36–mcp38 修复/回退锁未解决，mcp39 紧急回 mcp32 代码恢复正常，mcp40 只加回已真机验证的 NAT 拆分，不带锁/下载校验/pid 判断统一；mcp28 只-mihomo 与 mcp29 改名已撤销）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -378,7 +378,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp32）
+## 10. 演进记录（mcp1–mcp40）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -418,9 +418,12 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp29 | 37 | 全改名 Mihomo for Root（ID/目录/仓库/迁移）；真机核心未起 + TPROXY 死端口断网 | 已撤销，勿刷 |
 | mcp30 | 37 | 撤销改名恢复 Box（mcp28 状态） | 已被 mcp31 取代 |
 | mcp31 | 37 | 撤销只-mihomo，恢复多内核 mcp27 代码 | 以交付消息为准 |
-| mcp32 | 37 | 防断网门控（装捕获规则前查 bin/pid cmdline/controller，失败中止+清捕获规则、保留 TUN bypass、非零退出；disable 不门控）+ 假成功修复（reload 查 HTTP 码、geox/subs 退出码透传、iptables 规则失败计数汇总非零退出） | 以交付消息为准（当前） |
+| mcp32 | 37 | 防断网门控（装捕获规则前查 bin/pid cmdline/controller，失败中止+清捕获规则、保留 TUN bypass、非零退出；disable 不门控）+ 假成功修复（reload 查 HTTP 码、geox/subs 退出码透传、iptables 规则失败计数汇总非零退出） | 以交付消息为准 |
+| mcp33–mcp38 | 37 | 全局锁+下载校验+settings（mcp33）、NAT 链拆分（mcp34，真机验证通过）、pid 判断统一（mcp35）；全局锁真机自死锁启停极慢+断网，mcp36/mcp37 修复未解决、mcp38 回退锁仍卡启动 | 已撤销，勿刷 |
+| mcp39 | 37 | 紧急回退 mcp32 代码，仅 bump 版本 | 启停恢复正常，已被 mcp40 取代 |
+| mcp40 | 37 | mcp39 基础上只加回 mcp34 NAT DNS 链拆分（_PRE 无 owner 挂 PREROUTING）+ ensure_* 失败 stderr 日志，不带锁/下载/pid | 以交付消息为准（当前） |
 
-mcp1–mcp11、mcp28、mcp29 包均已被后续版本取代，不要再刷。只认当前 mcp32
+mcp1–mcp11、mcp28、mcp29 包均已被后续版本取代，不要再刷。只认当前 mcp40
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态
