@@ -67,8 +67,7 @@ mask_url() {
 divider() {
   [ -n "$box_log" ] && log Info "----------------------------------------" >/dev/null
 }
-trap 'divider; box_lock_release' EXIT
-trap 'divider; box_lock_release; exit 130' INT TERM
+trap divider EXIT
 log Info "执行命令: $0 $@"
 
 # 更新文件
@@ -311,13 +310,13 @@ restart_box() {
     return 1
   fi
   
-  BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.service" restart "$core_to_restart"
+  "${scripts_dir}/box.service" restart "$core_to_restart"
   
   if box_core_alive || [ -n "$(box_stray_core_pids "$core_to_restart")" ]; then
     log Info "$core_to_restart 重启完成 [$(date +"%F %R")]"
   else
     log Error "重启 $core_to_restart 失败."
-    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.iptables" disable >/dev/null 2>&1
+    "${scripts_dir}/box.iptables" disable >/dev/null 2>&1
   fi
 }
 
@@ -551,7 +550,7 @@ update_mihomo_providers() {
   if ! command -v yq &>/dev/null; then
     if [ ! -e "${box_dir}/bin/yq" ]; then
       log Debug "yq 文件未找到, 开始从 GitHub 下载"
-      BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" ${scripts_dir}/box.tool upyq
+      ${scripts_dir}/box.tool upyq
     fi
     yq="${box_dir}/bin/yq"
   fi
@@ -669,7 +668,7 @@ upsubs() {
   if ! command -v yq &>/dev/null; then
     if [ ! -e "${box_dir}/bin/yq" ]; then
       log Debug "yq 文件未找到, 开始从 GitHub 下载"
-      BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" ${scripts_dir}/box.tool upyq
+      ${scripts_dir}/box.tool upyq
     fi
     yq="${box_dir}/bin/yq"
   fi
@@ -712,7 +711,7 @@ upsubs() {
             log Info "${mihomo_config} 更新成功"
             if [ -f "${box_pid}" ]; then
               box_core_alive && \
-              BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" $scripts_dir/box.service restart 2>/dev/null
+              $scripts_dir/box.service restart 2>/dev/null
             fi
             log Info "${bin_name} 订阅更新完成 → $(date)"
             exit 0
@@ -821,7 +820,7 @@ upsubs() {
           log Info "更新订阅于 $(date +"%F %R")"
           if [ -f "${box_pid}" ]; then
             box_core_alive && \
-            BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" $scripts_dir/box.service restart 2>/dev/null
+            $scripts_dir/box.service restart 2>/dev/null
           fi
           return 0
         else
@@ -1545,15 +1544,6 @@ bond1() {
   for mtu in /sys/class/net/rmnet_data*; do mtu_name=$(basename $mtu); ip link set dev $mtu_name mtu 9000; done
   log Debug "rmnet_data* MTU: 9000"
 }
-
-# 全局锁（mcp33）：写/下载类串行化，check 只读不取锁。
-BOX_LOCK_CMD="$0 $*"
-case "$1" in
-  check) ;;
-  *)
-    box_lock_acquire || exit 1
-    ;;
-esac
 
 case "$1" in
   check)

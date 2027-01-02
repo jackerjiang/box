@@ -147,7 +147,7 @@ box_bin_alive() {
     log Error "${bin_name} 服务未运行。$(<"${box_run}/${bin_name}.log")"
     log Error "清理无效 pid $PID"
     box_kill_stray_cores -15
-    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.iptables" disable >/dev/null 2>&1
+    "${scripts_dir}/box.iptables" disable >/dev/null 2>&1
     [ -f "${box_pid}" ] && rm -f "${box_pid}"
     exit 1
   else
@@ -947,7 +947,7 @@ prepare_singbox() {
   if ! command -v yq >/dev/null 2>&1; then
     if [ ! -x "${box_dir}/bin/yq" ]; then
       log Debug "未找到 yq，开始从 GitHub 下载"
-      BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.tool" upyq
+      "${scripts_dir}/box.tool" upyq
     fi
     yq="${box_dir}/bin/yq"
   fi
@@ -1336,7 +1336,7 @@ box_cgroup() {
     local cgroup_value="$2"
 
     if [ "${cgroup_value}" = "true" ]; then
-      if BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" ${scripts_dir}/box.tool "${cgroup_attr}"; then
+      if ${scripts_dir}/box.tool "${cgroup_attr}"; then
         true
       else
         log Warning "无法为 ${bin_name} 启用 ${cgroup_attr}"
@@ -1515,7 +1515,7 @@ start_box() {
   if box_any_core_alive; then
     log Debug "${bin_name} 服务仍在运行，自动重启 BOX"
     stop_box
-    start_box && BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.iptables" renew
+    start_box && "${scripts_dir}/box.iptables" renew
     exit 1
   fi
 
@@ -1621,19 +1621,9 @@ if ! command -v busybox &> /dev/null; then
   exit 1
 fi
 
-# 全局锁（mcp33）：写操作串行化，stop/kcron 清理类强制回收不被残留锁卡死，status 只读不取锁。
-BOX_LOCK_CMD="$0 $*"
 case "$1" in
   start|restart|cron)
-    box_lock_acquire || exit 1
-    trap box_lock_release EXIT
-    trap 'box_lock_release; exit 130' INT TERM
     box_settings_dup_check || true
-    ;;
-  stop|kcron)
-    box_lock_acquire_force || exit 1
-    trap box_lock_release EXIT
-    trap 'box_lock_release; exit 130' INT TERM
     ;;
 esac
 
@@ -1641,13 +1631,13 @@ case "$1" in
   start)
     stop_box >/dev/null 2>&1
     if start_box; then
-        BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" $scripts_dir/box.tool webroot >/dev/null 2>&1
+        $scripts_dir/box.tool webroot >/dev/null 2>&1
         # start 本身不装 iptables 规则(靠 start.sh/box.inotify/MCP
         # start_box 补 enable): TUN 手动路由(Tailscale/CNIP)时
         # bypass 链是共存前提, 缺链 tailnet 会进核心 TUN 断连,
         # 故此模式下 start 后直接 enable 保证装链(幂等清理重装)。
         if [ "${network_mode}" = "tun" ] && tun_requires_manual_routing; then
-          BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.iptables" enable
+          "${scripts_dir}/box.iptables" enable
         fi
     fi
     ;;
@@ -1655,10 +1645,10 @@ case "$1" in
     stop_box
     ;;
   restart)
-    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.iptables" disable && stop_box
+    "${scripts_dir}/box.iptables" disable && stop_box
     if start_box; then
-      BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.iptables" renew
-      BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" $scripts_dir/box.tool webroot >/dev/null 2>&1
+      "${scripts_dir}/box.iptables" renew
+      $scripts_dir/box.tool webroot >/dev/null 2>&1
     fi
     ;;
   status)

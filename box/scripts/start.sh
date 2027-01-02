@@ -21,8 +21,8 @@ wait_for_data_ready() {
 
 refresh_box() {
   if [ -f "/data/adb/box/run/box.pid" ]; then
-    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.service" stop > "/dev/null" 2>&1
-    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.iptables" disable > "/dev/null" 2>&1
+    "${scripts_dir}/box.service" stop > "/dev/null" 2>&1
+    "${scripts_dir}/box.iptables" disable > "/dev/null" 2>&1
   fi
 }
 
@@ -37,7 +37,7 @@ start_service() {
   fi
   
   if [ ! -f "${moddir}/disable" ]; then
-    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.service" start > "/dev/null" 2>&1
+    "${scripts_dir}/box.service" start > "/dev/null" 2>&1
   fi
 }
 
@@ -45,7 +45,7 @@ enable_iptables() {
   # pid 文件+cmdline 校验（settings.ini 的 box_any_core_alive），
   # 不按进程名猜；settings 未加载时回退 pid 文件存在性由门控兜底
   if box_any_core_alive 2>/dev/null; then
-    BOX_LOCK_TOKEN="${BOX_LOCK_TOKEN:-}" "${scripts_dir}/box.iptables" enable > "/dev/null" 2>&1
+    "${scripts_dir}/box.iptables" enable > "/dev/null" 2>&1
   fi
 }
 
@@ -71,9 +71,9 @@ start_inotifyd() {
 mkdir -p /data/adb/box/run/ /data/adb/box/run/state/ >/dev/null 2>&1 || true
 # settings.ini 含明文 token，存量安装开机收紧 0600（mcp33）
 chmod 600 /data/adb/box/settings.ini 2>/dev/null
-# 开机清理残留全局锁（mcp36）：重启后锁目录还在会让 stop/start
-# 连环等待释放、服务起不来；此时无合法持有者，直接删。
-box_lock_cleanup_boot 2>/dev/null || rm -rf /data/adb/box/run/box.lock 2>/dev/null
+# 清理 mcp33-mcp37 全局锁残留目录（mcp38 已回退全局锁）：
+# 旧版残留 box.lock 不再有任何作用，开机直接删。
+rm -rf /data/adb/box/run/box.lock 2>/dev/null
 # Tailscale 独立于核心启停（同 MCP）：先于 MCP 启动，保证 MCP 经 tailnet 可达。
 # 受 settings.ini 的 tailscale_enable 控制，默认关闭。
 if [ -x "${moddir}/tailscale/box.tailscale" ]; then

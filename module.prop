@@ -1,7 +1,7 @@
 id=box_for_root
 name=Box MCP
-version=1.2.8-mcp37
-versionCode=2027010210
+version=1.2.8-mcp38
+versionCode=2027010211
 author=Jacker
 description=📦 Box MCP - 为Android设备提供透明代理工具箱 🚀 支持clash、sing-box、v2ray、hysteria和xray等多种代理工具
 updateJson=https://raw.githubusercontent.com/jackerjiang/box/master/update.json
