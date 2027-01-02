@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp40 - 02-01-2027
+- NAT链拆分
+
+#### Changelog 1.2.8-mcp40 - 02-01-2027
 - 在 mcp39（mcp32 代码）基础上单独加回 mcp34 的 NAT DNS 链拆分+失败日志带 stderr（真机已验证）：NAT_DNS_FORWARD/HIJACK（含 IPv6）拆 `<base>_PRE` 挂 PREROUTING（无 owner 规则）与 `<base>` 挂 OUTPUT（含 owner 旁路），修 owner 钩子导致 PREROUTING 跳转被拒、热点转发 DNS 劫持不生效；ensure_* 失败日志带 stderr。不带全局锁/下载校验/pid 判断统一
 
 #### Changelog 1.2.8-mcp39 - 02-01-2027
