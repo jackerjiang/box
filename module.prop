@@ -1,7 +1,7 @@
 id=box_for_root
 name=Box MCP
-version=1.2.8-mcp30
-versionCode=2027010203
+version=1.2.8-mcp31
+versionCode=2027010204
 author=Jacker
-description=📦 Box MCP - 为Android设备提供 mihomo 专用透明代理工具箱 🚀 内置 MCP 与系统级 Tailscale
+description=📦 Box MCP - 为Android设备提供透明代理工具箱 🚀 支持clash、sing-box、v2ray、hysteria和xray等多种代理工具
 updateJson=https://raw.githubusercontent.com/jackerjiang/box/master/update.json

@@ -276,3 +276,16 @@ func TestLogicRuleEvaluation(t *testing.T) {
 		}
 	}
 }
+
+func TestSingboxSourceRuleSet(t *testing.T) {
+	entries, err := parseSingboxSourceRuleSet([]byte(`{"version":1,"rules":[{"domain_suffix":["example.com"],"ip_cidr":["10.0.0.0/8"],"port":[443]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(entries, ";")
+	for _, want := range []string{"DOMAIN-SUFFIX,example.com", "IP-CIDR,10.0.0.0/8", "DST-PORT,443"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("sing-box source entries %q missing %q", joined, want)
+		}
+	}
+}

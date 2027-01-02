@@ -122,7 +122,7 @@ func TestMatchRuleAssumeDefaults(t *testing.T) {
 	}
 }
 
-func TestMatchRuleUnsupportedCore(t *testing.T) {
+func TestMatchRuleSingboxNoResolve(t *testing.T) {
 	srv := setupMatchDefaultsServer(t)
 	settingsPath := filepath.Join(srv.paths.BoxDir, "settings.ini")
 	data, err := os.ReadFile(settingsPath)
@@ -130,14 +130,12 @@ func TestMatchRuleUnsupportedCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(settingsPath,
-		[]byte(strings.Replace(string(data), `bin_name="mihomo"`, `bin_name="other-core"`, 1)), 0o644); err != nil {
+		[]byte(strings.Replace(string(data), `bin_name="mihomo"`, `bin_name="sing-box"`, 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result := toolCall(t, srv, "match_rule", `{"domain":"multi.example.com"}`)
-	text := toolText(result)
-	if result["isError"] != true || !strings.Contains(text, "other-core") ||
-		!strings.Contains(text, "只支持 mihomo") {
-		t.Errorf("unsupported core match_rule should error clearly: %s", text)
+	text := toolText(toolCall(t, srv, "match_rule", `{"domain":"multi.example.com"}`))
+	if !strings.Contains(text, "sing-box") || !strings.Contains(text, "未自动解析") {
+		t.Errorf("sing-box should skip auto-resolve with note: %s", text)
 	}
 }
 

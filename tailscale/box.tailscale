@@ -151,9 +151,32 @@ ts_detect_proxy() {
       done
       return 1
       ;;
+    sing-box)
+      cfg=$(ts_core_config sing_config name_sing_config sing-box config.json)
+      [ -f "${cfg}" ] || return 1
+      yq_bin=""
+      if [ -x "${box_dir}/bin/yq" ]; then
+        yq_bin="${box_dir}/bin/yq"
+      elif command -v yq >/dev/null 2>&1; then
+        yq_bin=$(command -v yq)
+      fi
+      [ -n "${yq_bin}" ] || return 1
+      for type in mixed http socks; do
+        port=$("${yq_bin}" eval -r ".inbounds[]? | select(.type == \"${type}\") | .listen_port" "${cfg}" 2>/dev/null | head -n 1)
+        if ts_valid_port "${port}"; then
+          listen=$("${yq_bin}" eval -r ".inbounds[]? | select(.type == \"${type}\") | .listen" "${cfg}" 2>/dev/null | head -n 1)
+          host=$(ts_dial_host "${listen}")
+          if [ "${type}" = "socks" ]; then
+            echo "socks5://${host}:${port}"
+          else
+            echo "http://${host}:${port}"
+          fi
+          return 0
+        fi
+      done
+      return 1
+      ;;
     *)
-      echo "警告: bin_name=\"${bin_name}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，未探测核心代理入口；请将 settings.ini 的 bin_name 改回 \"mihomo\"（未自动修改配置）。" >&2
-      echo "警告: bin_name=\"${bin_name}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，未探测核心代理入口；请将 settings.ini 的 bin_name 改回 \"mihomo\"（未自动修改配置）。" >> "${log_file}" 2>/dev/null
       return 1
       ;;
   esac

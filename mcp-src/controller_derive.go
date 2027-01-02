@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net"
 	"net/url"
 	"os"
@@ -35,15 +36,17 @@ func (t controllerTarget) displayAddr() string {
 	return u.Host
 }
 
+var (
+	singControllerRe = regexp.MustCompile(`"external_controller"\s*:\s*"([^"]*)"`)
+	singSecretRe     = regexp.MustCompile(`"secret"\s*:\s*"([^"]*)"`)
+)
+
 // deriveController resolves the controller base URL and secret.
 // An explicit BOX_MCP_CONTROLLER_URL override wins; otherwise the core
 // config is parsed so a user-customized controller address or secret
 // still works. The config file path comes from settings.ini
-// (mihomo_config/name_mihomo_config), not a hardcoded name. A
-// non-mihomo bin_name is not parsed as mihomo: the target is marked
-// unsupported (core tools refuse via requireMihomoBin before probing)
-// and only the lockdown secret fallback is kept, for redaction. The
-// secret file written by the lockdown logic
+// (mihomo_config/name_mihomo_config, sing_config/name_sing_config),
+// not a hardcoded name. The secret file written by the lockdown logic
 // is the fallback when the config has no (non-empty) secret.
 func deriveController(paths Paths) controllerTarget {
 	secret := readSecretFile(paths.secretPath())
@@ -60,22 +63,20 @@ func deriveController(paths Paths) controllerTarget {
 		st = parsed
 		bin = st.get("bin_name", "mihomo")
 	}
-	if bin != "mihomo" {
-		return controllerTarget{
-			baseURL: "http://127.0.0.1:9090",
-			secret:  secret,
-			source:  "unsupported: " + unsupportedCoreError(bin).Error(),
-		}
-	}
-	configPath := resolveCoreConfigPath(paths, st)
+	configPath := resolveCoreConfigPath(paths, st, bin)
 	addr, scheme := "", "http"
 	if data, err := os.ReadFile(configPath); err == nil {
-		var tlsAddr, cfgSecret string
-		addr, tlsAddr, cfgSecret = parseMihomoController(data)
-		if addr == "" && tlsAddr != "" {
-			// TLS-only controller: talk https (self-signed certs
-			// are the norm here; see transport in controller.go).
-			addr, scheme = tlsAddr, "https"
+		var cfgSecret string
+		if bin == "sing-box" {
+			addr, cfgSecret = parseSingController(data)
+		} else {
+			var tlsAddr string
+			addr, tlsAddr, cfgSecret = parseMihomoController(data)
+			if addr == "" && tlsAddr != "" {
+				// TLS-only controller: talk https (self-signed certs
+				// are the norm here; see transport in controller.go).
+				addr, scheme = tlsAddr, "https"
+			}
 		}
 		if cfgSecret != "" {
 			secret = cfgSecret
@@ -97,16 +98,24 @@ func deriveController(paths Paths) controllerTarget {
 	}
 }
 
-// resolveCoreConfigPath mirrors box.service: the running mihomo core
-// uses ${mihomo_config} from settings.ini, built from ${box_dir} and
-// ${name_mihomo_config}. Expand those variables instead of assuming
-// mihomo/config.yaml — a renamed config (config.yml, a
+// resolveCoreConfigPath mirrors box.service: the running core uses
+// ${mihomo_config} / ${sing_config} from settings.ini, which are built
+// from ${box_dir} and ${name_*_config}. Expand those variables instead
+// of assuming mihomo/config.yaml — a renamed config (config.yml, a
 // subscription-specific name, ...) previously made MCP silently fall
-// back to 127.0.0.1:9090 and report controller_ok=false. Callers gate
-// on bin_name=mihomo first (requireMihomoBin); this only ever resolves
-// the mihomo config path.
-func resolveCoreConfigPath(paths Paths, st *Settings) string {
+// back to 127.0.0.1:9090 and report controller_ok=false.
+func resolveCoreConfigPath(paths Paths, st *Settings, bin string) string {
 	dir, pathKey, nameKey, defName := "mihomo", "mihomo_config", "name_mihomo_config", "config.yaml"
+	switch bin {
+	case "sing-box":
+		dir, pathKey, nameKey, defName = "sing-box", "sing_config", "name_sing_config", "config.json"
+	case "xray":
+		dir, pathKey, nameKey, defName = "xray", "xray_config", "name_xray_config", "config.json"
+	case "v2fly":
+		dir, pathKey, nameKey, defName = "v2fly", "v2fly_config", "name_v2fly_config", "config.json"
+	case "hysteria":
+		dir, pathKey, nameKey, defName = "hysteria", "hysteria_config", "name_hysteria_config", "config.yaml"
+	}
 	if st != nil {
 		if raw := st.Raw[pathKey]; raw != "" {
 			if expanded := expandSettingsValue(raw, st, paths.BoxDir); expanded != "" &&
@@ -247,6 +256,32 @@ func parseYAMLScalar(rest string) string {
 		}
 		return v
 	}
+}
+
+// parseSingController extracts experimental.clash_api values from
+// sing-box JSON, falling back to regex if the file is not strict JSON.
+func parseSingController(data []byte) (addr, secret string) {
+	var cfg struct {
+		Experimental struct {
+			ClashAPI struct {
+				ExternalController string `json:"external_controller"`
+				Secret             string `json:"secret"`
+			} `json:"clash_api"`
+		} `json:"experimental"`
+	}
+	if err := json.Unmarshal(data, &cfg); err == nil &&
+		(cfg.Experimental.ClashAPI.ExternalController != "" ||
+			cfg.Experimental.ClashAPI.Secret != "") {
+		return cfg.Experimental.ClashAPI.ExternalController,
+			cfg.Experimental.ClashAPI.Secret
+	}
+	if m := singControllerRe.FindSubmatch(data); m != nil {
+		addr = string(m[1])
+	}
+	if m := singSecretRe.FindSubmatch(data); m != nil {
+		secret = string(m[1])
+	}
+	return addr, secret
 }
 
 // normalizeControllerAddr turns a config listen address into a dialable

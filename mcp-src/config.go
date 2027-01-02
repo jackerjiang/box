@@ -129,22 +129,6 @@ func (s *Settings) get(key, def string) string {
 	return def
 }
 
-// unsupportedCoreError is the single mcp28 gate for a non-mihomo
-// bin_name: other cores were removed, so core/controller/config tools
-// refuse explicitly instead of silently treating the core (or its
-// config file) as mihomo. settings.ini itself stays readable/writable
-// so bin_name can be corrected back to mihomo over MCP.
-func unsupportedCoreError(bin string) error {
-	return fmt.Errorf("当前内核 %s 不支持: 其他内核已移除, 只支持 mihomo; 请将 settings.ini 的 bin_name 改为 mihomo 后重试", bin)
-}
-
-func requireMihomoBin(bin string) error {
-	if bin != "mihomo" {
-		return unsupportedCoreError(bin)
-	}
-	return nil
-}
-
 func (s *Settings) getBool(key string, def bool) bool {
 	v, ok := s.Raw[key]
 	if !ok {

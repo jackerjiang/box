@@ -1,6 +1,6 @@
 {
-  "version": "1.2.8-mcp30",
-  "versionCode": 2027010203,
-  "zipUrl": "https://github.com/jackerjiang/box/releases/download/1.2.8-mcp30/box-1.2.8-mcp30.zip",
+  "version": "1.2.8-mcp31",
+  "versionCode": 2027010204,
+  "zipUrl": "https://github.com/jackerjiang/box/releases/download/1.2.8-mcp31/box-1.2.8-mcp31.zip",
   "changelog": "https://raw.githubusercontent.com/jackerjiang/box/master/CHANGELOG.md"
 }

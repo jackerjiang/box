@@ -317,54 +317,44 @@ func TestDiagWriteToolsGateAndRun(t *testing.T) {
 	}
 }
 
-func TestDiagUnsupportedCore(t *testing.T) {
+func TestDiagUnsupportedCores(t *testing.T) {
 	srv, _ := setupDiagServer(t, true)
 	settingsPath := srv.paths.settingsPath()
 	data, _ := os.ReadFile(settingsPath)
 
-	// mcp28: only mihomo. Controller/config/core tools refuse a
-	// non-mihomo bin_name explicitly instead of treating it as mihomo.
+	// sing-box: query_dns unsupported with a clear note; others work.
 	_ = os.WriteFile(settingsPath,
-		[]byte(strings.Replace(string(data), `bin_name="mihomo"`, `bin_name="other-core"`, 1)), 0o644)
+		[]byte(strings.Replace(string(data), `bin_name="mihomo"`, `bin_name="sing-box"`, 1)), 0o644)
+	result := toolCall(t, srv, "query_dns", `{"name":"example.com"}`)
+	if result["isError"] != true || !strings.Contains(toolText(result), "sing-box") {
+		t.Fatalf("query_dns on sing-box should error clearly: %v", result)
+	}
+
+	// xray: controller tools unsupported; file-based tools still work.
+	_ = os.WriteFile(settingsPath,
+		[]byte(strings.Replace(string(data), `bin_name="mihomo"`, `bin_name="xray"`, 1)), 0o644)
 	for _, tc := range []struct{ name, args string }{
 		{"match_rule", `{"domain":"example.com"}`},
-		{"diagnose_domain", `{"domain":"example.com"}`},
 		{"query_dns", `{"name":"example.com"}`},
 		{"get_dns_status", `{}`},
 		{"get_node_detail", `{"name":"节点A"}`},
 		{"list_providers", `{}`},
 		{"update_provider", `{"name":"机场订阅"}`},
 		{"close_connections", `{"all":true}`},
-		{"get_config_file", `{"target":"core"}`},
-		{"update_config_file", `{"target":"core","content":"mixed-port: 1080"}`},
-		{"clear_dns_cache", `{}`},
-		{"reload_config", `{}`},
-		{"check_config", `{}`},
-		{"update_subscription", `{}`},
-		{"update_geo", `{}`},
-		{"restart_core", `{}`},
-		{"start_box", `{}`},
 	} {
 		result := toolCall(t, srv, tc.name, tc.args)
-		if result["isError"] != true || !strings.Contains(toolText(result), "other-core") ||
-			!strings.Contains(toolText(result), "只支持 mihomo") {
-			t.Fatalf("%s on unsupported core should error clearly: %v", tc.name, result)
+		if result["isError"] != true || !strings.Contains(toolText(result), "xray") {
+			t.Fatalf("%s on xray should error clearly: %v", tc.name, result)
 		}
 	}
-	// Diagnostics/escape hatches still work: settings read (to fix
-	// bin_name), core memory RSS with an explicit note, and the core
-	// log file (absent here -> clear error, not a crash).
-	result := toolCall(t, srv, "get_config_file", `{"target":"settings"}`)
-	if result["isError"] == true {
-		t.Fatalf("settings read should stay available: %s", toolText(result))
-	}
+	// get_core_memory still reports RSS; get_request_logs reads file
+	// (xray.log absent here -> clear error, not a crash).
 	result = toolCall(t, srv, "get_core_memory", `{}`)
-	if result["isError"] == true || !strings.Contains(toolText(result), "rss_bytes") ||
-		!strings.Contains(toolText(result), "只支持 mihomo") {
-		t.Fatalf("get_core_memory should report RSS + unsupported note: %s", toolText(result))
+	if result["isError"] == true || !strings.Contains(toolText(result), "rss_bytes") {
+		t.Fatalf("get_core_memory on xray should report RSS: %s", toolText(result))
 	}
 	result = toolCall(t, srv, "get_request_logs", `{}`)
-	if result["isError"] != true || !strings.Contains(toolText(result), "other-core.log") {
+	if result["isError"] != true || !strings.Contains(toolText(result), "xray.log") {
 		t.Fatalf("get_request_logs missing file should error clearly: %v", result)
 	}
 }

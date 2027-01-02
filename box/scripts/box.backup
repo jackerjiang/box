@@ -26,12 +26,16 @@ setting() {
 # Resolve current core config relative path (e.g. mihomo/config.yaml).
 core_config_rel() {
   bin_name="$(setting bin_name)"; [ -n "${bin_name}" ] || bin_name="mihomo"
-  if [ "${bin_name}" != "mihomo" ]; then
-    die "bin_name=\"${bin_name}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，请将 settings.ini 的 bin_name 改回 \"mihomo\" 后再备份（未自动修改配置）。"
-  fi
-  name="$(setting name_mihomo_config)"; [ -n "${name}" ] || name="config.yaml"
+  case "${bin_name}" in
+    mihomo) name="$(setting name_mihomo_config)"; [ -n "${name}" ] || name="config.yaml" ;;
+    sing-box) name="$(setting name_sing_config)"; [ -n "${name}" ] || name="config.json" ;;
+    xray) name="$(setting name_xray_config)"; [ -n "${name}" ] || name="config.json" ;;
+    v2fly) name="$(setting name_v2fly_config)"; [ -n "${name}" ] || name="config.json" ;;
+    hysteria) name="$(setting name_hysteria_config)"; [ -n "${name}" ] || name="config.yaml" ;;
+    *) name="config.yaml" ;;
+  esac
   case "${name}" in */*|..*) die "核心配置名不安全：${name}" ;; esac
-  echo "mihomo/${name}"
+  echo "${bin_name}/${name}"
 }
 
 # Relative paths (under box/) included in a backup, existing ones only.
@@ -47,7 +51,7 @@ backup_items() {
 do_export() {
   out="${1:-${download_dir}/box-backup-$(date +%Y%m%d-%H%M%S).tar.gz}"
   [ -f "${settings_file}" ] || die "找不到 ${settings_file}"
-  core_rel="$(core_config_rel)" || exit 1
+  core_rel="$(core_config_rel)"
   [ -f "${box_dir}/${core_rel}" ] || die "找不到核心配置 ${box_dir}/${core_rel}"
   mkdir -p "$(dirname "${out}")" || die "无法创建输出目录"
   stage="$(mktemp -d "${box_dir}/run/.box-backup.XXXXXX" 2>/dev/null || mktemp -d)" || die "mktemp 失败"
@@ -77,7 +81,7 @@ allowed_entry() {
   case "$1" in
     MANIFEST|box/settings.ini|box/mcp.token|box/mcp.controller-secret|box/tailscale.authkey) return 0 ;;
     box/tailscale-state/*) return 0 ;;
-    box/mihomo/*)
+    box/mihomo/*|box/sing-box/*|box/xray/*|box/v2fly/*|box/hysteria/*)
       case "$1" in */*/*/*) return 1 ;; *) return 0 ;; esac ;;
     *) return 1 ;;
   esac
@@ -99,8 +103,8 @@ do_import() {
     entry="${entry%/}"
     [ -n "${entry}" ] || continue
     case "${entry}" in /*|*../*|../*|*/..) die "备份含不安全路径：${entry}" ;; esac
-    case "${entry}" in box|box/tailscale-state|box/mihomo) continue ;; esac
-    allowed_entry "${entry}" || die "备份含清单外文件，拒绝导入：${entry}（其他内核已移除，只支持 mihomo 核心配置）"
+    case "${entry}" in box|box/tailscale-state|box/mihomo|box/sing-box|box/xray|box/v2fly|box/hysteria) continue ;; esac
+    allowed_entry "${entry}" || die "备份含清单外文件，拒绝导入：${entry}"
   done < "${stage}/listing"
   grep -qx "MANIFEST" "${stage}/listing" || die "备份缺 MANIFEST，拒绝导入"
   grep -qx "box/settings.ini" "${stage}/listing" || die "备份缺 settings.ini，拒绝导入"
@@ -120,10 +124,6 @@ do_import() {
       && echo "当前文件已备份：${before}" || echo "警告：导入前备份失败，继续导入"
   fi
   cp -a "${stage}/extract/box/." "${box_dir}/" || die "恢复文件失败"
-  imported_bin="$(setting bin_name)"
-  if [ -n "${imported_bin}" ] && [ "${imported_bin}" != "mihomo" ]; then
-    echo "警告：导入的 settings.ini 中 bin_name=\"${imported_bin}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，核心不会启动，请将 bin_name 改回 \"mihomo\"（未自动修改配置）。" >&2
-  fi
   chmod 600 "${box_dir}/mcp.token" "${box_dir}/mcp.controller-secret" "${box_dir}/tailscale.authkey" 2>/dev/null
   chmod 700 "${box_dir}/tailscale-state" 2>/dev/null
   echo "已导入：${src}"

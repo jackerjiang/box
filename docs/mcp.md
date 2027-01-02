@@ -1,10 +1,8 @@
 # MCP 服务使用说明
 
-Box for Root（mihomo 专用）内置了一个 MCP（Model Context Protocol）Server，
-让 AI 客户端（如 Muse）能远程诊断和维护这台设备上的 mihomo 代理：
-看策略组与落点、实时连接、规则、流量、日志，切节点/模式，启停 Box 等。
-mcp28 起已移除 sing-box / xray / v2fly / hysteria / v2ray 支持，
-`settings.ini` 的 `bin_name` 非 `mihomo` 会报错。
+Box for Root 内置了一个 MCP（Model Context Protocol）Server，让 AI 客户端
+（如 Muse）能远程诊断和维护这台设备上的代理：看策略组与落点、实时连接、
+规则、流量、日志，切节点/模式，启停 Box 等。
 
 **默认关闭。** 开启前请先读完下面的安全说明。
 
@@ -143,41 +141,41 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   影子覆盖为正常）、TUN bypass
   链是否安装、审计/MCP/Tailscale/核心日志大小。只读，单项失败
   不影响其余项；排障时先调它看哪项 fail/warn。
-- `get_request_logs(limit?, level?)`：核心日志 `run/mihomo.log` 尾部，
+- `get_request_logs(limit?, level?)`：核心日志 `run/<bin>.log` 尾部，
   解析 time/level/message 并脱敏。mihomo 请求级日志需
   `log-level: info` 及以上；核心重启会截断该文件，上一轮在
-  `mihomo.old.log`。
+  `<bin>.old.log`。
 - `match_rule(domain?/ip?/port?/network?/in_type?/src_ip?/src_port?/process?/assume_defaults?)`：按
   规则顺序在本地求值 DOMAIN/SUFFIX/KEYWORD/REGEX/WILDCARD、
   IP-CIDR(6)/IP-SUFFIX、SRC-IP-CIDR、DST/SRC-PORT、NETWORK、
   IN-TYPE、PROCESS-NAME/PATH（含正则/通配）、MATCH，
   以及 AND/OR/NOT 逻辑组合（三值逻辑：AND 有假即假、OR 有真即真、
-  NOT 不可判仍不可判）。RULE-SET 按 mihomo 配置的 rule-providers
-  定位本地缓存文件求值：behavior
+  NOT 不可判仍不可判）。RULE-SET 按核心配置的 rule-providers
+  （sing-box 为 route.rule_set）定位本地缓存文件求值：behavior
   classical/domain/ipcidr、format yaml/text/mrs 支持（mrs 仅
-  domain/ipcidr，本地解 zstd+succinct trie/range 求值；provider
-  路径必须在 box 目录下，文件上限
+  domain/ipcidr，本地解 zstd+succinct trie/range 求值；sing-box
+  仅 local source 格式；provider 路径必须在 box 目录下，文件上限
   8MiB/20 万条目，解析结果按 mtime 缓存）。返回首个确定命中
   （含 `matched_detail` 说明命中的 provider 条目）与策略链当前
-  落点。GEOIP/GEOSITE、provider
+  落点。GEOIP/GEOSITE、sing-box binary 规则集、provider
   文件缺失等仍无法本地求值，会列在 `skipped_unevaluable` 中——
   它们排在命中规则之前时实际命中可能更靠前（`definite=false`）。
   `assume_defaults` 默认 true：缺 port 按 443、缺 network 按 tcp、
   域名经核心 `/dns/query` 自动解析 A/AAAA 补 IP（多 IP 任一落入
   网段即命中）；解析只得到 fake-ip（落在 `dns.fake-ip-range`，
-  缺省 198.18.0.1/16）时不采用，IP 类规则保持无法求值并注明。
-  假设全部列在
+  缺省 198.18.0.1/16）时不采用，IP 类规则保持无法求值并注明；
+  sing-box 无 `/dns/query` 时跳过自动解析并注明。假设全部列在
   输出 `assumptions` 中，`definite=true` 带假设时附
   `definite_note`；显式传参优先，`assume_defaults=false` 关闭
   自动补全（恢复只按显式输入求值）。process/in_type 不假设。
   实际命中以 `get_connections` 的 rule/chains 为准。
 - `update_subscription`（写）：`box.tool subs` 更新订阅，核心运行时
-  随后 reload。副作用注意：`auto_modify_config=true` 时
-  重写 mihomo 配置的 proxy-providers 段；`renew=true` 时整份替换
-  mihomo 配置并重启核心。
-  `update_subscription=false` 或 `bin_name` 非 `mihomo` 时直接拒绝
+  随后 reload。副作用注意：mihomo 且 `auto_modify_config=true` 时
+  重写核心配置的 proxy-providers 段；`renew=true` 时整份替换
+  mihomo 配置并重启核心；sing-box 整份替换配置并重启核心。
+  `update_subscription=false` 或内核非 mihomo/sing-box 时直接拒绝
   不执行。最长约 180 秒。
-- `update_geo`（写）：`box.tool geox` 下载 mihomo GeoIP/GeoSite
+- `update_geo`（写）：`box.tool geox` 下载当前内核 GeoIP/GeoSite
   数据，核心运行时随后 reload（不重启）；不含订阅更新
   （`geosub` 合并命令未包装）。`update_geo=false` 时直接拒绝
   不执行（该命令退出码会被随后的 reload 掩盖，工具另以输出
@@ -202,29 +200,32 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   relay、exit node），仅白名单字段。
 - `clear_dns_cache`（写）：清核心 DNS 与 fake-ip 缓存
   （`POST /cache/dns/flush` + `POST /cache/fakeip/flush`），逐项
-  报告结果，部分失败 `ok=false` 不掩盖。fake-ip 未启用时
-  该项可能为 no-op。
+  报告结果，部分失败 `ok=false` 不掩盖。sing-box 旧版无 dns
+  flush 端点会如实报 404；fake-ip 未启用时该项可能为 no-op。
 - `reload_config`（写）：热重载当前核心配置文件、不重启核心。
-  经 mihomo controller 热重载（`PUT /configs?force=true`，path 为
-  实际配置文件路径，路径在 mihomo 工作目录外时需 `SAFE_PATHS`
-  放行），不自动 fallback 到重启。settings.ini 变更不经此生效。
+  仅 mihomo 支持（`PUT /configs?force=true`，path 为实际配置
+  文件路径，路径在 mihomo 工作目录外时需 `SAFE_PATHS` 放行）。
+  sing-box 的 `PUT /configs` 是 no-op（返回 204 但不重载），
+  明确报不支持并提示 `restart_core`，不冒充热重载、也不自动
+  fallback 到重启。settings.ini 变更不经此生效。
 
-依赖 controller API 的工具面向 mihomo；`bin_name` 非 `mihomo`
-的旧配置会报错，请改回 `mihomo`（见文首已移除说明）。
+依赖内核 API 的工具仅支持 mihomo / sing-box；xray / v2fly / hysteria
+下会返回明确的不支持提示，日志与启停类工具仍可用。配置读写工具
+对所有内核可用（校验方式见下）。
 
 写操作会记录审计日志到 `/data/adb/box/run/mcp-audit.log`（参数脱敏，
 配置写入只记新旧哈希与备份名、不记内容），鉴权失败也会记录来源 IP
 （限速后只记首条与汇总，见上文）。日志轮转：审计日志、`mcp.log`、
 `tailscaled.log` 均按 1MiB 轮转并保留 `.1`/`.2` 两份；核心日志
-维持原有机制（核心重启时上一轮转 `mihomo.old.log`）。
+维持原有机制（核心重启时上一轮转 `<bin>.old.log`）。
 
 ## 整份配置读写
 
 像 Quantumult X 的 MCP 那样，AI 客户端可以直接读、改整份配置：
 
 - `get_config_file(target="core"|"settings")`：返回整份原文。`core`
-  是 mihomo 的实际配置文件（按 settings.ini 的 `mihomo_config`
-  解析，改名配置也能找到）；`settings` 是 settings.ini。
+  是当前内核的实际配置文件（按 settings.ini 的 `bin_name` 与
+  `*_config` 解析，改名配置也能找到）；`settings` 是 settings.ini。
   上限 2MiB，返回含路径、大小、sha256、修改时间。
 - **默认脱敏**（`redact=true`）：secret / password / uuid / token 类
   值与订阅 URL 的凭据（userinfo、长路径、query）被替换为
@@ -240,9 +241,10 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   服务端从当前文件恢复原值，所以「脱敏读 → 改 → 回传」全程 secret
   不出手机、也不会被覆盖丢失；占位符与当前文件对不上（文件已被
   改动或编造占位符）直接拒绝写入，重新读一次再改。
-- 写入安全流水线：先写同目录临时文件并校验——core 用 mihomo
-  `-t` 校验；settings 是被 source 的 shell 脚本，做
-  sh -n 语法检查（兼容 if/mkdir/数组等 shell 段）——校验不过不替换任何文件，错误信息里的
+- 写入安全流水线：先写同目录临时文件并校验——mihomo
+  `-t`、sing-box `check`、xray `run -test`、v2fly `test`
+  （hysteria 无只校验模式，跳过并在结果里注明；settings 是被 source 的 shell 脚本，做
+  sh -n 语法检查，兼容 if/mkdir/数组等 shell 段）——校验不过不替换任何文件，错误信息里的
   配置片段同样脱敏。校验通过后把旧文件备份到
   `/data/adb/box/run/config-backups/`（每 target 保留最近 10 份，
   0600），再原子替换并保留原权限/属主。
@@ -256,12 +258,12 @@ POST 同理 `curl -H "Authorization: Bearer <token>" -H "Content-Type: applicati
   secret/订阅值时 diff 不显示其内容），但不写文件、不备份、
   不 reload。审计只记哈希与结果，不记 diff 原文。
 - `reload=true`：写入后重启核心并做健康检查——进程存活，且
-  mihomo controller `/version` 正常响应。不健康自动
+  mihomo/sing-box 的 controller `/version` 正常响应。不健康自动
   恢复写入前备份并再重启，结果里报 `rolled_back` 与
   `rollback_reason`。写入前 controller 本来就不健康时不因此
   强制回滚（只以进程存活判定，结果里注明
-  `controller_health_before/after/required`）。
-  `target=settings` 时同样重启核心使
+  `controller_health_before/after/required`）；xray/v2fly/hysteria
+  无 controller，只查进程。`target=settings` 时同样重启核心使
   设置生效；`mcp_allow_write`/`mcp_allow_config_write`/`mcp_allow_cidrs`
   热重读即时生效，`mcp_enable`/`mcp_listen`/token 需另行重启 MCP。
 - `list_config_backups(target?)` / `restore_config_backup(name, reload?)`：

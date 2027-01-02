@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,8 @@ var (
 	// mihomo logrus text format:
 	// time="2026-12-28T23:00:00+08:00" level=info msg="..."
 	logrusRe = regexp.MustCompile(`time="([^"]*)"\s+level=(\w+)\s+msg="((?:[^"\\]|\\.)*)"`)
+	// sing-box: +0800 2026-12-28 23:00:00 INFO [123] message
+	singLogRe = regexp.MustCompile(`^([+-]\d{4}\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+(TRACE|DEBUG|INFO|WARN|ERROR|FATAL|PANIC)\b\s*(.*)$`)
 	// generic leading timestamp + level word
 	genericLogRe = regexp.MustCompile(`^(\d{4}[-/]\d{2}[-/]\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[+-]\d{2}:?\d{2})?)\s+\[?(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL)\]?\s*:?\s*(.*)$`)
 )
@@ -52,6 +55,9 @@ func parseLogLine(line string) map[string]any {
 			msg = unq
 		}
 		return map[string]any{"time": m[1], "level": normalizeLevel(m[2]), "message": msg}
+	}
+	if m := singLogRe.FindStringSubmatch(line); m != nil {
+		return map[string]any{"time": m[1], "level": normalizeLevel(m[2]), "message": strings.TrimSpace(m[3])}
 	}
 	if m := genericLogRe.FindStringSubmatch(line); m != nil {
 		return map[string]any{"time": m[1], "level": normalizeLevel(m[2]), "message": strings.TrimSpace(m[3])}
@@ -153,7 +159,7 @@ type matchInput struct {
 	process string
 	network string // tcp|udp, "" when unknown
 	inType  string // inbound type (TUN/REDIR/TPROXY/SOCKS/HTTP...), "" when unknown
-	ipNote  string // why no usable IP (fake-ip filtered / resolve failed)
+	ipNote  string // why no usable IP (fake-ip filtered / resolve failed / sing-box)
 }
 
 // candidateIPs returns every destination IP to evaluate IP rules
@@ -179,12 +185,14 @@ func (in matchInput) noIPReason() string {
 // types. mihomo /rules reports API forms (DomainSuffix, RuleSet,
 // IPCIDR, DstPort, Match, ...; constant/rule.go RuleType.String),
 // while config files and classical provider entries use DOMAIN-SUFFIX
-// / RULE-SET / IP-CIDR / DST-PORT / MATCH. Evaluating only config
-// forms made every API-form rule unevaluable
+// / RULE-SET / IP-CIDR / DST-PORT / MATCH. sing-box clash API uses
+// snake_case forms (domain_suffix, ip_cidr, rule_set, final).
+// Evaluating only config forms made every API-form rule unevaluable
 // on device (mcp10: 34 RULE-SET rules skipped). Unknown types pass
 // through upper-cased.
 func normalizeRuleType(t string) string {
 	key := strings.ToUpper(strings.TrimSpace(t))
+	key = strings.ReplaceAll(key, "_", "-")
 	switch key {
 	case "DOMAIN":
 		return "DOMAIN"
@@ -210,13 +218,13 @@ func normalizeRuleType(t string) string {
 		return "IP-CIDR"
 	case "IPCIDR6", "IP-CIDR6":
 		return "IP-CIDR6"
-	case "SRCIPCIDR", "SRC-IP-CIDR":
+	case "SRCIPCIDR", "SRC-IP-CIDR", "SOURCE-IP-CIDR":
 		return "SRC-IP-CIDR"
 	case "IPSUFFIX", "IP-SUFFIX":
 		return "IP-SUFFIX"
 	case "SRCIPSUFFIX", "SRC-IP-SUFFIX":
 		return "SRC-IP-SUFFIX"
-	case "SRCPORT", "SRC-PORT":
+	case "SRCPORT", "SRC-PORT", "SOURCE-PORT":
 		return "SRC-PORT"
 	case "DSTPORT", "DST-PORT", "PORT":
 		return "DST-PORT"
@@ -246,7 +254,7 @@ func normalizeRuleType(t string) string {
 		return "RULE-SET"
 	case "SUBRULES", "SUB-RULE", "SUB-RULES":
 		return "SUB-RULE"
-	case "MATCH":
+	case "MATCH", "FINAL":
 		return "MATCH"
 	default:
 		return key
@@ -269,7 +277,7 @@ func evalBasicRule(r ruleEntry, in matchInput) (string, string) {
 		payload = strings.TrimSuffix(payload, suffix)
 	}
 	switch typ {
-	case "MATCH":
+	case "MATCH", "FINAL":
 		return "match", ""
 	case "DOMAIN":
 		if in.domain == "" {
@@ -563,9 +571,12 @@ func resolvePolicyChain(proxies map[string]proxyEntry, start string) []map[strin
 // Fake-IP results (inside dns.fake-ip-range, default 198.18.0.1/16)
 // are discarded: IP rules then stay unevaluable with the reason in
 // in.ipNote. Returns the assumption line describing what happened.
-// autoResolveMatchIP is only reached after requireMihomoCore, so
-// bin_name is mihomo and /dns/query is available.
 func (s *Server) autoResolveMatchIP(ctx context.Context, st *Settings, domain string, in *matchInput) string {
+	bin := st.get("bin_name", "mihomo")
+	if bin != "mihomo" {
+		in.ipNote = "当前内核 " + bin + " 无 /dns/query, 未自动解析域名, IP 类规则无法求值 (可显式传 ip)"
+		return "ip 未自动解析: " + bin + " 不支持 /dns/query"
+	}
 	fakeRange := s.fakeIPRange(st)
 	var resolved, faked []string
 	for _, qtype := range []string{"A", "AAAA"} {
@@ -610,7 +621,7 @@ func (s *Server) autoResolveMatchIP(ctx context.Context, st *Settings, domain st
 // defaulting to 198.18.0.1/16 (mihomo's own default).
 func (s *Server) fakeIPRange(st *Settings) *net.IPNet {
 	raw := "198.18.0.1/16"
-	if data, err := os.ReadFile(resolveCoreConfigPath(s.paths, st)); err == nil {
+	if data, err := os.ReadFile(resolveCoreConfigPath(s.paths, st, "mihomo")); err == nil {
 		if v, ok := parseMihomoDNSStatus(string(data))["fake_ip_range"].(string); ok && v != "" {
 			raw = v
 		}
@@ -688,7 +699,7 @@ func (s *Server) evalMatchRule(ctx context.Context, args map[string]any) (map[st
 	if in.domain == "" && in.ip == nil {
 		return nil, fmt.Errorf("至少提供 domain 或 ip 之一")
 	}
-	st, err := s.requireMihomoCore()
+	st, err := s.requireControllerCore()
 	if err != nil {
 		return nil, err
 	}
@@ -725,8 +736,8 @@ func (s *Server) evalMatchRule(ctx context.Context, args map[string]any) (map[st
 		},
 		"assumptions": assumptions,
 		"total_rules": len(rules),
-		"note": "近似解释: 按 /rules 顺序本地求值 DOMAIN/DOMAIN-SUFFIX/DOMAIN-KEYWORD/DOMAIN-REGEX/DOMAIN-WILDCARD/IP-CIDR(6)/SRC-IP-CIDR/DST-PORT/SRC-PORT/PROCESS-NAME/PATH/MATCH、AND/OR/NOT 逻辑组合(三值逻辑), 以及 RULE-SET 的本地缓存文件(classical/domain/ipcidr, format yaml/text/mrs)。" +
-			"GEOIP/GEOSITE、provider 文件缺失等仍无法本地求值, 列在 skipped_unevaluable 中——它们排在命中规则之前时, 实际命中可能更靠前, definite=false。assume_defaults=true(默认)时缺失的 port/network 按 443/tcp 假设、域名经核心 DNS 自动解析补 IP(fake-ip 结果不采用), 全部列在 assumptions 中, definite=true 也是带这些假设的判定; 传 assume_defaults=false 关闭。实际命中以 get_connections 的 rule/chains 为准。",
+		"note": "近似解释: 按 /rules 顺序本地求值 DOMAIN/DOMAIN-SUFFIX/DOMAIN-KEYWORD/DOMAIN-REGEX/DOMAIN-WILDCARD/IP-CIDR(6)/SRC-IP-CIDR/DST-PORT/SRC-PORT/PROCESS-NAME/PATH/MATCH、AND/OR/NOT 逻辑组合(三值逻辑), 以及 RULE-SET 的本地缓存文件(classical/domain/ipcidr, format yaml/text; sing-box 仅 local source)。" +
+			"GEOIP/GEOSITE、sing-box binary 规则集、provider 文件缺失等仍无法本地求值（mihomo format=mrs 已可本地求值）, 列在 skipped_unevaluable 中——它们排在命中规则之前时, 实际命中可能更靠前, definite=false。assume_defaults=true(默认)时缺失的 port/network 按 443/tcp 假设、域名经核心 DNS 自动解析补 IP(fake-ip 结果不采用), 全部列在 assumptions 中, definite=true 也是带这些假设的判定; 传 assume_defaults=false 关闭。实际命中以 get_connections 的 rule/chains 为准。",
 	}
 	resolver := s.newRuleSetResolver(st)
 	skipped := []map[string]any{}
@@ -795,8 +806,12 @@ func (s *Server) toolQueryDNS(ctx context.Context, args map[string]any) (any, er
 	if !dnsTypeRe.MatchString(qtype) {
 		return nil, fmt.Errorf("type 不合法: %s (如 A/AAAA/CNAME/TXT/MX)", qtype)
 	}
-	if _, err := s.requireMihomoCore(); err != nil {
+	st, err := s.requireControllerCore()
+	if err != nil {
 		return nil, err
+	}
+	if bin := st.get("bin_name", "mihomo"); bin != "mihomo" {
+		return nil, fmt.Errorf("query_dns 仅 mihomo 支持 (controller /dns/query); 当前内核 %s 的 Clash API 不提供 DNS 查询, 可改用 get_dns_status 看 DNS 配置", bin)
 	}
 	path := "/dns/query?name=" + url.QueryEscape(name) + "&type=" + url.QueryEscape(qtype)
 	raw, err := s.controller.doTimeout(ctx, http.MethodGet, path, nil, 10*time.Second)
@@ -965,16 +980,61 @@ func parseMihomoDNSStatus(content string) map[string]any {
 	return out
 }
 
+func parseSingboxDNSStatus(content string) map[string]any {
+	out := map[string]any{"present": false}
+	var cfg struct {
+		DNS *struct {
+			Servers []struct {
+				Tag     string `json:"tag"`
+				Type    string `json:"type"`
+				Address string `json:"address"`
+				Server  string `json:"server"`
+			} `json:"servers"`
+			Rules    []json.RawMessage `json:"rules"`
+			Final    string            `json:"final"`
+			Strategy string            `json:"strategy"`
+		} `json:"dns"`
+	}
+	if err := json.Unmarshal([]byte(content), &cfg); err != nil || cfg.DNS == nil {
+		out["note"] = "核心配置无 dns 段或 JSON 无法解析"
+		return out
+	}
+	out["present"] = true
+	servers := []map[string]any{}
+	for _, sv := range cfg.DNS.Servers {
+		addr := sv.Address
+		if addr == "" {
+			addr = sv.Server
+		}
+		servers = append(servers, map[string]any{
+			"tag": sv.Tag, "type": sv.Type, "address": maskNameserver(addr),
+		})
+	}
+	out["servers"] = servers
+	out["rules_count"] = len(cfg.DNS.Rules)
+	out["final"] = cfg.DNS.Final
+	out["strategy"] = cfg.DNS.Strategy
+	return out
+}
+
 func (s *Server) toolGetDNSStatus(_ context.Context, _ map[string]any) (any, error) {
 	path, bin, err := s.resolveConfigTarget("core")
 	if err != nil {
 		return nil, err
 	}
+	if bin != "mihomo" && bin != "sing-box" {
+		return nil, fmt.Errorf("get_dns_status 仅支持 mihomo/sing-box 配置解析; 当前内核 %s, 可用 get_config_file 查看其 DNS 配置", bin)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read core config: %w", err)
 	}
-	out := parseMihomoDNSStatus(string(data))
+	var out map[string]any
+	if bin == "sing-box" {
+		out = parseSingboxDNSStatus(string(data))
+	} else {
+		out = parseMihomoDNSStatus(string(data))
+	}
 	out["bin_name"] = bin
 	out["config_path"] = path
 	out["note"] = "来自配置文件 dns 段(非运行时状态); nameserver 只保留 scheme://host, 凭据/路径/query 已隐藏。"
@@ -1039,12 +1099,34 @@ func findYAMLProxyEntry(content, name string) string {
 	return flush()
 }
 
+func findJSONOutboundEntry(content, name string) string {
+	var cfg struct {
+		Outbounds []json.RawMessage `json:"outbounds"`
+	}
+	if err := json.Unmarshal([]byte(content), &cfg); err != nil {
+		return ""
+	}
+	for _, raw := range cfg.Outbounds {
+		var head struct {
+			Tag string `json:"tag"`
+		}
+		if json.Unmarshal(raw, &head) == nil && head.Tag == name {
+			var pretty bytes.Buffer
+			if json.Indent(&pretty, raw, "", "  ") == nil {
+				return pretty.String()
+			}
+			return string(raw)
+		}
+	}
+	return ""
+}
+
 func (s *Server) toolGetNodeDetail(ctx context.Context, args map[string]any) (any, error) {
 	name := argString(args, "name")
 	if name == "" {
 		return nil, fmt.Errorf("name is required (节点或策略组名)")
 	}
-	if _, err := s.requireMihomoCore(); err != nil {
+	if _, err := s.requireControllerCore(); err != nil {
 		return nil, err
 	}
 	raw, err := s.controller.get(ctx, "/proxies/"+escapeSegment(name))
@@ -1107,9 +1189,14 @@ func (s *Server) toolGetNodeDetail(ctx context.Context, args map[string]any) (an
 	// credentials become placeholders. Provider-supplied nodes have
 	// no static entry.
 	out["config_entry_found"] = false
-	if path, _, err := s.resolveConfigTarget("core"); err == nil {
+	if path, bin, err := s.resolveConfigTarget("core"); err == nil {
 		if data, err := os.ReadFile(path); err == nil && len(data) <= configMaxBytes {
-			entry := findYAMLProxyEntry(string(data), name)
+			var entry string
+			if bin == "sing-box" {
+				entry = findJSONOutboundEntry(string(data), name)
+			} else {
+				entry = findYAMLProxyEntry(string(data), name)
+			}
 			if entry != "" {
 				redacted, _ := redactConfig(entry, "core")
 				out["config_entry_found"] = true
@@ -1127,7 +1214,7 @@ func (s *Server) toolGetNodeDetail(ctx context.Context, args map[string]any) (an
 // --- providers ---
 
 func (s *Server) toolListProviders(ctx context.Context, _ map[string]any) (any, error) {
-	if _, err := s.requireMihomoCore(); err != nil {
+	if _, err := s.requireControllerCore(); err != nil {
 		return nil, err
 	}
 	out := map[string]any{}
@@ -1236,7 +1323,7 @@ func (s *Server) toolUpdateProvider(ctx context.Context, args map[string]any) (a
 	default:
 		return nil, fmt.Errorf("kind must be proxy|rule")
 	}
-	if _, err := s.requireMihomoCore(); err != nil {
+	if _, err := s.requireControllerCore(); err != nil {
 		return nil, err
 	}
 	// Updating a provider downloads the subscription: give it a much
@@ -1256,7 +1343,7 @@ func (s *Server) toolGetCoreMemory(ctx context.Context, _ map[string]any) (any, 
 	}
 	bin := st.get("bin_name", "mihomo")
 	out := map[string]any{"bin_name": bin}
-	if bin == "mihomo" {
+	if bin == "mihomo" || bin == "sing-box" {
 		if raw, err := s.controller.get(ctx, "/memory"); err != nil {
 			out["controller_memory_error"] = err.Error()
 		} else {
@@ -1272,7 +1359,7 @@ func (s *Server) toolGetCoreMemory(ctx context.Context, _ map[string]any) (any, 
 			}
 		}
 	} else {
-		out["controller_memory_note"] = unsupportedCoreError(bin).Error() + "; 仅报进程 RSS"
+		out["controller_memory_note"] = "当前内核 " + bin + " 无 Clash API, 仅报进程 RSS"
 	}
 	// Process RSS from /proc via box.pid.
 	pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "box.pid"))
@@ -1325,7 +1412,7 @@ func (s *Server) toolCloseConnections(ctx context.Context, args map[string]any) 
 	if id == "" && domain == "" && !all {
 		return nil, fmt.Errorf("必须指定 id(单条) / domain(按域名过滤) / all=true(全部) 之一, 拒绝无过滤关闭")
 	}
-	if _, err := s.requireMihomoCore(); err != nil {
+	if _, err := s.requireControllerCore(); err != nil {
 		return nil, err
 	}
 	if id != "" {
@@ -1487,17 +1574,22 @@ func (s *Server) toolGetTailscalePeers(ctx context.Context, _ map[string]any) (a
 
 // --- cache / hot reload (write) ---
 
-// toolClearDNSCache flushes the mihomo DNS and fake-ip caches via
-// the clash API: POST /cache/dns/flush and POST /cache/fakeip/flush
-// (204). Each cache is attempted and reported separately; partial
-// failure is returned as ok=false with per-cache results, never
-// hidden.
+// toolClearDNSCache flushes the core's DNS and fake-ip caches via
+// the clash API. Verified endpoints: mihomo documents
+// POST /cache/dns/flush and POST /cache/fakeip/flush (204);
+// sing-box's clash API registers POST /cache/fakeip/flush, and
+// /cache/dns/flush exists in newer builds (older ones 404). Each
+// cache is attempted and reported separately; partial failure is
+// returned as ok=false with per-cache results, never hidden.
 func (s *Server) toolClearDNSCache(ctx context.Context, args map[string]any) (any, error) {
-	st, err := s.requireMihomoCore()
+	st, err := s.settings()
 	if err != nil {
 		return nil, err
 	}
 	bin := st.get("bin_name", "mihomo")
+	if bin != "mihomo" && bin != "sing-box" {
+		return nil, fmt.Errorf("clear_dns_cache 不支持内核 %s: 无 clash API 缓存端点 (仅 mihomo/sing-box)", bin)
+	}
 	caches := []struct{ name, path string }{
 		{"dns", "/cache/dns/flush"},
 		{"fakeip", "/cache/fakeip/flush"},
@@ -1515,32 +1607,45 @@ func (s *Server) toolClearDNSCache(ctx context.Context, args map[string]any) (an
 		}
 		results = append(results, entry)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"ok":     allOK,
 		"bin":    bin,
 		"caches": results,
-	}, nil
+	}
+	if bin == "sing-box" {
+		out["note"] = "sing-box 的 /cache/dns/flush 为较新版本端点, 旧版会 404 并在 caches 中如实报告; fakeip flush 在未启用 cache file 时为 no-op。"
+	}
+	return out, nil
 }
 
-// toolReloadConfig hot-reloads the running mihomo config file
-// without restarting the core: PUT /configs?force=true with
-// {"path": <config path>, "payload": ""}. A non-mihomo bin_name is
-// refused by resolveConfigTarget. No automatic fallback to restart.
+// toolReloadConfig hot-reloads the running core's config file
+// without restarting the core. Only mihomo supports this:
+// PUT /configs?force=true with {"path": <config path>, "payload": ""}.
+// sing-box's clash API PUT /configs is a no-op (returns 204 without
+// reloading), so it is reported unsupported rather than faked; use
+// restart_core there. No automatic fallback to restart.
 func (s *Server) toolReloadConfig(ctx context.Context, args map[string]any) (any, error) {
 	path, bin, err := s.resolveConfigTarget("core")
 	if err != nil {
 		return nil, err
 	}
-	body := map[string]any{"path": path, "payload": ""}
-	if _, err := s.controller.doTimeout(ctx, http.MethodPut, "/configs?force=true", body, 30*time.Second); err != nil {
-		return nil, fmt.Errorf("mihomo 热重载失败 (未自动重启核心): %w。若配置路径在 mihomo 工作目录之外, 需 SAFE_PATHS 放行该目录", err)
+	switch bin {
+	case "mihomo":
+		body := map[string]any{"path": path, "payload": ""}
+		if _, err := s.controller.doTimeout(ctx, http.MethodPut, "/configs?force=true", body, 30*time.Second); err != nil {
+			return nil, fmt.Errorf("mihomo 热重载失败 (未自动重启核心): %w。若配置路径在 mihomo 工作目录之外, 需 SAFE_PATHS 放行该目录", err)
+		}
+		return map[string]any{
+			"ok":        true,
+			"bin":       bin,
+			"path":      path,
+			"reloaded":  true,
+			"restarted": false,
+			"note":      "已通过 PUT /configs?force=true 热重载当前配置文件, 核心进程未重启。settings.ini 的变更不经此生效。",
+		}, nil
+	case "sing-box":
+		return nil, fmt.Errorf("reload_config 不支持 sing-box: 其 clash API 的 PUT /configs 是 no-op(返回 204 但不重载), 无整份配置热重载接口。请用 restart_core 重启核心生效")
+	default:
+		return nil, fmt.Errorf("reload_config 不支持内核 %s: 无 clash API 热重载 (仅 mihomo)。请用 restart_core", bin)
 	}
-	return map[string]any{
-		"ok":        true,
-		"bin":       bin,
-		"path":      path,
-		"reloaded":  true,
-		"restarted": false,
-		"note":      "已通过 PUT /configs?force=true 热重载当前配置文件, 核心进程未重启。settings.ini 的变更不经此生效。",
-	}, nil
 }

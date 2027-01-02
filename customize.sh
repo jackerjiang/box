@@ -210,15 +210,27 @@ if handle_choice "是否需要下载内核或数据文件？" "是，进行下�
         ui_print " "
         ui_print "-----------------------------------------------------------"
         ui_print "- 请选择您需要下载的内核:"
+        if handle_choice "  - 下载 sing-box 内核？" "下载" "跳过"; then
+            COMPONENTS_TO_DOWNLOAD="$COMPONENTS_TO_DOWNLOAD sing-box"
+        fi
         if handle_choice "  - 下载 mihomo 内核？" "下载" "跳过"; then
             COMPONENTS_TO_DOWNLOAD="$COMPONENTS_TO_DOWNLOAD mihomo"
         fi
         if handle_choice "  - 下载 mihomo_smart (带Smart策略组) 内核？（与mihomo冲突，请勿同时下载）" "下载" "跳过"; then
             COMPONENTS_TO_DOWNLOAD="$COMPONENTS_TO_DOWNLOAD mihomo_smart"
         fi
+        if handle_choice "  - 下载 xray 内核？" "下载" "跳过"; then
+            COMPONENTS_TO_DOWNLOAD="$COMPONENTS_TO_DOWNLOAD xray"
+        fi
+        if handle_choice "  - 下载 v2fly 内核？" "下载" "跳过"; then
+            COMPONENTS_TO_DOWNLOAD="$COMPONENTS_TO_DOWNLOAD v2fly"
+        fi
+        if handle_choice "  - 下载 hysteria 内核？" "下载" "跳过"; then
+            COMPONENTS_TO_DOWNLOAD="$COMPONENTS_TO_DOWNLOAD hysteria"
+        fi
     else
         ui_print "- 已选择一键下载所有组件。"
-        COMPONENTS_TO_DOWNLOAD="geox utils mihomo"
+        COMPONENTS_TO_DOWNLOAD="geox utils sing-box mihomo xray v2fly hysteria"
     fi
 
     ui_print " "
@@ -299,7 +311,7 @@ if [ "${backup_box}" = "true" ]; then
         cp -af "${temp_dir}/${config_dir}/." "/data/adb/box/${config_dir}/"
     fi
   }
-  for dir in mihomo; do
+  for dir in mihomo xray v2fly sing-box hysteria; do
     restore_config_dir "$dir"
   done
   # Tailscale node state: restoring it keeps the device identity across
@@ -334,7 +346,7 @@ if [ "${backup_box}" = "true" ]; then
       chmod 755 "${target_path}"
     fi
   }
-  for bin_item in curl yq mihomo; do
+  for bin_item in curl yq xray sing-box v2fly hysteria mihomo; do
     restore_binary "$bin_item"
   done
 

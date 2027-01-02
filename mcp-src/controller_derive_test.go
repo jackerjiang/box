@@ -19,12 +19,19 @@ func writeBoxDir(t *testing.T, settings, configName, config string) Paths {
 	if err := os.MkdirAll(filepath.Join(boxDir, "mihomo"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(boxDir, "sing-box"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(boxDir, "settings.ini"),
 		[]byte(settings), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if configName != "" {
-		if err := os.WriteFile(filepath.Join(boxDir, "mihomo", configName),
+		dir := "mihomo"
+		if strings.HasSuffix(configName, ".json") {
+			dir = "sing-box"
+		}
+		if err := os.WriteFile(filepath.Join(boxDir, dir, configName),
 			[]byte(config), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -138,24 +145,17 @@ mihomo_config="${box_dir}/mihomo/${name_mihomo_config}"
 	}
 }
 
-// mcp28: a non-mihomo bin_name must not be silently treated as
-// mihomo — the mihomo config on disk is not parsed for a controller,
-// and the derivation is marked unsupported (only mihomo).
-func TestDeriveControllerUnsupportedCore(t *testing.T) {
+func TestDeriveControllerSingBoxCustom(t *testing.T) {
 	settings := `
-bin_name="other-core"
-name_mihomo_config="config.yaml"
-mihomo_config="${box_dir}/mihomo/${name_mihomo_config}"
+bin_name="sing-box"
+name_sing_config="config.json"
+sing_config="${box_dir}/sing-box/${name_sing_config}"
 `
-	paths := writeBoxDir(t, settings, "config.yaml",
-		"external-controller: 127.0.0.1:19090\nsecret: abc123\n")
+	paths := writeBoxDir(t, settings, "config.json",
+		`{"experimental":{"clash_api":{"external_controller":"0.0.0.0:19090","secret":"s3cret"}}}`)
 	target := deriveController(paths)
-	if target.baseURL == "http://127.0.0.1:19090" || target.secret == "abc123" {
-		t.Fatalf("unsupported core parsed as mihomo: %s secret=%q", target.baseURL, target.secret)
-	}
-	if !strings.Contains(target.source, "只支持 mihomo") ||
-		!strings.Contains(target.source, "other-core") {
-		t.Fatalf("source should name unsupported core: %q", target.source)
+	if target.baseURL != "http://127.0.0.1:19090" || target.secret != "s3cret" {
+		t.Fatalf("sing-box: got %s secret=%q", target.baseURL, target.secret)
 	}
 }
 

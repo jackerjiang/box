@@ -14,11 +14,11 @@ import (
 //     provider files and, with auto_modify_config=true, rewrites the
 //     proxy-providers section of the core config; renew=true replaces
 //     the whole mihomo config with the first subscription and restarts
-//     the core. A non-mihomo bin_name is refused before any command
-//     runs (only mihomo is supported).
+//     the core. sing-box replaces the whole sing-box config and
+//     restarts. xray/v2fly/hysteria are unsupported (exit 1).
 //     update_subscription=false makes upsubs refuse (exit 1).
 //   - geox: upgeox + reload when running. Downloads GeoIP/GeoSite data
-//     for mihomo. update_geo=false makes upgeox return 1,
+//     for the current core. update_geo=false makes upgeox return 1,
 //     but the script still runs reload afterwards, so the script exit
 //     code can be 0 even when the geo update did nothing/failed.
 //     geosub is subs+geox+reload combined; not wrapped separately.
@@ -98,14 +98,16 @@ func (s *Server) toolUpdateSubscription(ctx context.Context, _ map[string]any) (
 		return nil, fmt.Errorf("read settings.ini: %w", err)
 	}
 	bin := st.get("bin_name", "mihomo")
-	if err := requireMihomoBin(bin); err != nil {
-		return nil, fmt.Errorf("%w; 未执行任何命令", err)
+	if bin != "mihomo" && bin != "sing-box" {
+		return nil, fmt.Errorf("当前内核 %s 不支持 box.tool 订阅更新 (仅 mihomo/sing-box); 未执行任何命令", bin)
 	}
 	if !st.getBool("update_subscription", false) {
 		return nil, fmt.Errorf("settings.ini update_subscription=false, box.tool subs 会拒绝更新; 未执行任何命令。如需启用先改 settings.ini 该项")
 	}
 	note := "box.tool subs: 下载订阅并在核心运行时 reload。"
 	switch {
+	case bin == "sing-box":
+		note += " sing-box 会整份替换 sing-box 配置文件并重启核心。"
 	case st.getBool("renew", false):
 		note += " 注意 renew=true: 会用第一个订阅整份替换 mihomo 配置文件并重启核心。"
 	case st.getBool("auto_modify_config", false):
@@ -121,13 +123,11 @@ func (s *Server) toolUpdateGeo(ctx context.Context, _ map[string]any) (any, erro
 	if err != nil {
 		return nil, fmt.Errorf("read settings.ini: %w", err)
 	}
-	if err := requireMihomoBin(st.get("bin_name", "mihomo")); err != nil {
-		return nil, fmt.Errorf("%w; 未执行任何命令", err)
-	}
 	if !st.getBool("update_geo", false) {
 		return nil, fmt.Errorf("settings.ini update_geo=false, box.tool geox 不会下载 Geo 数据 (且其退出码会被随后的 reload 掩盖); 未执行任何命令。如需启用先改 settings.ini 该项")
 	}
-	note := "box.tool geox: 下载 mihomo 的 GeoIP/GeoSite 数据文件, 核心运行时随后 reload (不重启)。geosub 是 subs+geox 合并命令, 本工具不含订阅更新。"
+	bin := st.get("bin_name", "mihomo")
+	note := fmt.Sprintf("box.tool geox: 下载当前内核 %s 的 GeoIP/GeoSite 数据文件, 核心运行时随后 reload (不重启)。geosub 是 subs+geox 合并命令, 本工具不含订阅更新。", bin)
 	return s.runMaintenance(ctx, "update_geo", "geox", 180*time.Second, note)
 }
 

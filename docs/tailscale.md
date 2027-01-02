@@ -84,8 +84,9 @@ DERP 直连 IP 也可能被墙，结果是登录不上、`login-url` 也出不�
 解决办法是让 tailscaled 的控制面/DERP 流量改走本机核心的代理入口
 （`https_proxy` 等环境变量），这正是 `tailscale_proxy` 的作用：
 
-- `auto`（默认）：启动时自动探测本机 mihomo 入口——读配置的
-  `mixed-port`，其次 `port`（http），其次 `socks-port`（socks5）。
+- `auto`（默认）：启动时自动探测本机核心入口——mihomo 读配置的
+  `mixed-port`，其次 `port`（http），其次 `socks-port`（socks5）；
+  sing-box 读 mixed/http/socks 入站的 `listen_port`（需 yq）。
   探测不到时打警告并直连，**不会猜端口**。日志
   （`/data/adb/box/run/tailscaled.log`）会写明实际使用的代理端点。
 - 填 URL（如 `http://127.0.0.1:1080`）：原样使用。带账号密码时
@@ -145,16 +146,16 @@ DERP 直连 IP 也可能被墙，结果是登录不上、`login-url` 也出不�
   `tailscale_accept_dns` 默认关闭。`*.ts.net` 解析改走核心 DNS：
   启用 Tailscale 后，核心启动准备配置时（需
   `auto_modify_config="true"`，默认即是）会自动注入
-  mihomo `nameserver-policy: "+.ts.net": [100.100.100.100]`；
-  你已有的 ts.net 配置不会被覆盖。
+  mihomo `nameserver-policy: "+.ts.net": [100.100.100.100]` 或
+  sing-box 的 ts.net DNS 规则；你已有的 ts.net 配置不会被覆盖。
   App 直接查 `100.100.100.100` 也可，豁免规则保证它直达。
 - **TUN 模式**：开启 Tailscale 时即使未开大陆 IP 分流，也会强制
   安装 TUN bypass 链，tailnet 网段 / MagicDNS / tailscaled fwmark
   在链头放行、不进核心 TUN（白名单模式也不会先被打 tun_route
   标），核心同步关闭 auto-route 改由 bypass 链手动导流，
   不依赖核心规则。`auto_modify_config="false"` 时核心配置不会被
-  自动改，日志会明确警告：请自行关闭 mihomo `tun.auto-route`，
-  或给 tun 配 `route-exclude-address`
+  自动改，日志会明确警告：请自行关闭 mihomo `tun.auto-route` /
+  sing-box tun `auto_route`，或给 tun 配 `route-exclude-address`
   排除 `100.64.0.0/10` 与 `fd7a:115c:a1e0::/48`，否则可能与
   bypass 链冲突。
 
