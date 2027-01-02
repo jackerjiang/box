@@ -173,7 +173,7 @@ func healthStatuses(t *testing.T, srv *Server) (string, map[string]healthCheck) 
 func TestGetHealthPassWarnFail(t *testing.T) {
 	srv, _ := setupTestServer(t, true) // tun + tailscale_enable=true
 	// Core pid = this test process (alive).
-	mustWrite(t, filepath.Join(srv.paths.runDir(), "mihomo.pid"),
+	mustWrite(t, filepath.Join(srv.paths.runDir(), "box.pid"),
 		fmt.Sprintf("%d\n", os.Getpid()), 0o644)
 	// Oversize core log -> warn.
 	mustWrite(t, filepath.Join(srv.paths.runDir(), "mihomo.log"),
@@ -199,11 +199,11 @@ func TestGetHealthPassWarnFail(t *testing.T) {
 			joined := strings.Join(args, " ")
 			switch {
 			case strings.Contains(joined, "-S PREROUTING"):
-				return "-P PREROUTING ACCEPT\n-A PREROUTING -j MIHOMO_TUN_BYPASS_PRE\n", nil
+				return "-P PREROUTING ACCEPT\n-A PREROUTING -j BOX_TUN_BYPASS_PRE\n", nil
 			case strings.Contains(joined, "-S OUTPUT"):
-				return "-P OUTPUT ACCEPT\n-A OUTPUT -j MIHOMO_TUN_BYPASS_OUT\n", nil
+				return "-P OUTPUT ACCEPT\n-A OUTPUT -j BOX_TUN_BYPASS_OUT\n", nil
 			default:
-				return "-N MIHOMO_TUN_BYPASS_PRE\n-A MIHOMO_TUN_BYPASS_PRE -d 100.64.0.0/10 -j RETURN\n", nil
+				return "-N BOX_TUN_BYPASS_PRE\n-A BOX_TUN_BYPASS_PRE -d 100.64.0.0/10 -j RETURN\n", nil
 			}
 		}
 		return "", fmt.Errorf("unexpected command %s %v", path, args)
@@ -251,7 +251,7 @@ func TestGetHealthSkipsAndCommandFailure(t *testing.T) {
 
 	// Command unavailable -> warn, not fail/crash.
 	srv2, _ := setupTestServer(t, true)
-	mustWrite(t, filepath.Join(srv2.paths.runDir(), "mihomo.pid"),
+	mustWrite(t, filepath.Join(srv2.paths.runDir(), "box.pid"),
 		fmt.Sprintf("%d\n", os.Getpid()), 0o644)
 	srv2.runner = func(_ context.Context, path string, args ...string) (string, error) {
 		if filepath.Base(path) == "tailscale" {

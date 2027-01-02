@@ -17,8 +17,8 @@ if ! command -v busybox &> /dev/null; then
   export PATH="/data/adb/magisk:/data/adb/ksu/bin:$PATH:/system/bin"
 fi
 
-mihomo_dir="/data/adb/mihomo"
-mkdir -p "${mihomo_dir}/run" >/dev/null 2>&1 || true
+box_dir="/data/adb/box"
+mkdir -p "${box_dir}/run" >/dev/null 2>&1 || true
 bin_name="mihomo"
 bin_list=("mihomo")
 mcp_enable="true"

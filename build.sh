@@ -1,29 +1,29 @@
 #!/bin/sh
 set -e
 
-# 构建脚本：自动打包 Mihomo 模块为 zip 文件
+# 构建脚本：自动打包 Box 模块为 zip 文件
 VERSION=$(grep '^version=' module.prop | cut -d= -f2 | tr -d '\r')
 
 # MCP 二进制由 CI 或本地交叉编译生成，不提交进仓库。
 # 缺失时直接报错，避免打出没有 MCP 却不自知的包；SKIP_MCP=1 可显式跳过。
-if [ ! -f mcp/mihomo-mcp ]; then
+if [ ! -f mcp/box-mcp ]; then
   if [ "${SKIP_MCP}" = "1" ]; then
     echo "警告: SKIP_MCP=1，跳过 MCP 二进制检查，打出的包不含 MCP 服务。" >&2
   else
-    echo "错误: 未找到 mcp/mihomo-mcp。请先交叉编译:" >&2
-    echo "  (cd mcp-src && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags=\"-s -w -X main.mcpVersion=$VERSION -X main.buildCommit=$(git rev-parse --short HEAD 2>/dev/null || echo dev)\" -o ../mcp/mihomo-mcp .)" >&2
+    echo "错误: 未找到 mcp/box-mcp。请先交叉编译:" >&2
+    echo "  (cd mcp-src && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags=\"-s -w -X main.mcpVersion=$VERSION -X main.buildCommit=$(git rev-parse --short HEAD 2>/dev/null || echo dev)\" -o ../mcp/box-mcp .)" >&2
     echo "或设置 SKIP_MCP=1 打不含 MCP 的包。" >&2
     exit 1
   fi
 fi
 
-# mihomo-mcp 的版本在构建时由 -ldflags -X main.mcpVersion 注入（取 module.prop
+# box-mcp 的版本在构建时由 -ldflags -X main.mcpVersion 注入（取 module.prop
 # 的 version），/healthz 与 MCP serverInfo 据此报告。若二进制里没有当前
 # VERSION 字符串，说明它是旧版本构建的（曾出现 mcp2 包内 healthz 报
 # 1.2.8-mcp1），直接报错要求重编，避免版本对不上。
-if [ -f mcp/mihomo-mcp ] && ! grep -a -F -q "$VERSION" mcp/mihomo-mcp; then
-  echo "错误: mcp/mihomo-mcp 内未找到版本 $VERSION，疑似旧版本构建。请重编:" >&2
-  echo "  (cd mcp-src && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags=\"-s -w -X main.mcpVersion=$VERSION -X main.buildCommit=$(git rev-parse --short HEAD 2>/dev/null || echo dev)\" -o ../mcp/mihomo-mcp .)" >&2
+if [ -f mcp/box-mcp ] && ! grep -a -F -q "$VERSION" mcp/box-mcp; then
+  echo "错误: mcp/box-mcp 内未找到版本 $VERSION，疑似旧版本构建。请重编:" >&2
+  echo "  (cd mcp-src && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags=\"-s -w -X main.mcpVersion=$VERSION -X main.buildCommit=$(git rev-parse --short HEAD 2>/dev/null || echo dev)\" -o ../mcp/box-mcp .)" >&2
   exit 1
 fi
 
@@ -45,7 +45,7 @@ if [ ! -f tailscale/tailscaled ] || [ ! -f tailscale/tailscale ]; then
   fi
 fi
 
-zip -r -o -X -ll mihomo-for-root-${VERSION}.zip ./ \
+zip -r -o -X -ll box-${VERSION}.zip ./ \
   -x '.git/*' -x 'CHANGELOG.md' -x 'update.json' -x 'build.sh' \
   -x '.github/*' -x 'mcp-src/*' -x '*.zip' -x '.gitignore'
-echo "已打包 mihomo-for-root-${VERSION}.zip"
+echo "已打包 box-${VERSION}.zip"

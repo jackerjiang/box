@@ -11,31 +11,31 @@ import (
 	"testing"
 )
 
-// writeMihomoDir creates a temp mihomo dir with settings.ini and a mihomo
+// writeBoxDir creates a temp box dir with settings.ini and a mihomo
 // config, returning Paths for deriveController.
-func writeMihomoDir(t *testing.T, settings, configName, config string) Paths {
+func writeBoxDir(t *testing.T, settings, configName, config string) Paths {
 	t.Helper()
-	mihomoDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(mihomoDir, "mihomo"), 0o755); err != nil {
+	boxDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(boxDir, "mihomo"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(mihomoDir, "settings.ini"),
+	if err := os.WriteFile(filepath.Join(boxDir, "settings.ini"),
 		[]byte(settings), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if configName != "" {
-		if err := os.WriteFile(filepath.Join(mihomoDir, "mihomo", configName),
+		if err := os.WriteFile(filepath.Join(boxDir, "mihomo", configName),
 			[]byte(config), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return Paths{MihomoDir: mihomoDir, ModuleDir: t.TempDir()}
+	return Paths{BoxDir: boxDir, ModuleDir: t.TempDir()}
 }
 
 const mihomoSettings = `
 bin_name="mihomo"
 name_mihomo_config="config.yaml"
-mihomo_config="${mihomo_dir}/mihomo/${name_mihomo_config}"
+mihomo_config="${box_dir}/mihomo/${name_mihomo_config}"
 mcp_enable="true"
 mcp_lockdown_controller="true"
 `
@@ -88,7 +88,7 @@ func TestDeriveControllerCustomPortSecret(t *testing.T) {
 			"http://127.0.0.1:19090", "abc123"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			paths := writeMihomoDir(t, mihomoSettings, "config.yaml", tc.config)
+			paths := writeBoxDir(t, mihomoSettings, "config.yaml", tc.config)
 			target := deriveController(paths)
 			if target.baseURL != tc.wantURL || target.secret != tc.wantSecret {
 				t.Fatalf("got %s secret=%q, want %s secret=%q (source %s)",
@@ -102,7 +102,7 @@ func TestDeriveControllerCustomPortSecret(t *testing.T) {
 }
 
 func TestDeriveControllerEmptySecretKeepsLockdownFallback(t *testing.T) {
-	paths := writeMihomoDir(t, mihomoSettings, "config.yaml",
+	paths := writeBoxDir(t, mihomoSettings, "config.yaml",
 		"external-controller: 127.0.0.1:19090\nsecret: \"\"\n")
 	if err := os.WriteFile(paths.secretPath(), []byte("lockdown-secret\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -119,9 +119,9 @@ func TestDeriveControllerRenamedConfigFile(t *testing.T) {
 	settings := `
 bin_name="mihomo"
 name_mihomo_config="custom.yml"
-mihomo_config="${mihomo_dir}/mihomo/${name_mihomo_config}"
+mihomo_config="${box_dir}/mihomo/${name_mihomo_config}"
 `
-	paths := writeMihomoDir(t, settings, "custom.yml",
+	paths := writeBoxDir(t, settings, "custom.yml",
 		"external-controller: 127.0.0.1:19090\nsecret: abc123\n")
 	target := deriveController(paths)
 	if target.baseURL != "http://127.0.0.1:19090" || target.secret != "abc123" {
@@ -130,7 +130,7 @@ mihomo_config="${mihomo_dir}/mihomo/${name_mihomo_config}"
 	}
 
 	// Settings still say config.yaml but only config.yml is on disk.
-	paths = writeMihomoDir(t, mihomoSettings, "config.yml",
+	paths = writeBoxDir(t, mihomoSettings, "config.yml",
 		"external-controller: 127.0.0.1:19091\nsecret: xyz\n")
 	target = deriveController(paths)
 	if target.baseURL != "http://127.0.0.1:19091" {
@@ -145,9 +145,9 @@ func TestDeriveControllerUnsupportedCore(t *testing.T) {
 	settings := `
 bin_name="other-core"
 name_mihomo_config="config.yaml"
-mihomo_config="${mihomo_dir}/mihomo/${name_mihomo_config}"
+mihomo_config="${box_dir}/mihomo/${name_mihomo_config}"
 `
-	paths := writeMihomoDir(t, settings, "config.yaml",
+	paths := writeBoxDir(t, settings, "config.yaml",
 		"external-controller: 127.0.0.1:19090\nsecret: abc123\n")
 	target := deriveController(paths)
 	if target.baseURL == "http://127.0.0.1:19090" || target.secret == "abc123" {
@@ -176,7 +176,7 @@ func TestControllerRederivedPerRequest(t *testing.T) {
 	addr := strings.TrimPrefix(controller.URL, "http://")
 
 	// Start with a stale/wrong controller in config (closed port).
-	paths := writeMihomoDir(t, mihomoSettings, "config.yaml",
+	paths := writeBoxDir(t, mihomoSettings, "config.yaml",
 		"external-controller: 127.0.0.1:1\nsecret: wrong\n")
 	cfg, err := mcpConfigFromSettings(parseSettings(mihomoSettings))
 	if err != nil {
@@ -200,7 +200,7 @@ func TestControllerRederivedPerRequest(t *testing.T) {
 
 	// Config fixed to the real custom controller; no MCP restart.
 	config := fmt.Sprintf("external-controller: %s\nsecret: abc123\n", addr)
-	if err := os.WriteFile(filepath.Join(paths.MihomoDir, "mihomo", "config.yaml"),
+	if err := os.WriteFile(filepath.Join(paths.BoxDir, "mihomo", "config.yaml"),
 		[]byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestControllerIgnoresProxyEnv(t *testing.T) {
 			fmt.Fprint(w, `{"version":"v1"}`)
 		}))
 	defer controller.Close()
-	// Dead proxy in env (as when mihomo-mcp is restarted from a shell
+	// Dead proxy in env (as when box-mcp is restarted from a shell
 	// where the user exported https_proxy for tailscaled).
 	t.Setenv("http_proxy", "http://127.0.0.1:1")
 	t.Setenv("https_proxy", "http://127.0.0.1:1")

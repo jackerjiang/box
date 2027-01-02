@@ -34,36 +34,36 @@ rules:
   - MATCH,DIRECT
 `
 
-// setupConfigServer builds a Server over a temp mihomo dir with a mihomo
+// setupConfigServer builds a Server over a temp box dir with a mihomo
 // config and a fake core binary acting as validator: it fails when the
 // candidate file contains "BROKEN" and echoes the file content in its
 // output (to prove validator output is scrubbed of secrets).
 func setupConfigServer(t *testing.T, allowWrite bool) *Server {
 	t.Helper()
-	mihomoDir := t.TempDir()
+	boxDir := t.TempDir()
 	modDir := t.TempDir()
 	settings := fmt.Sprintf(`
 bin_name="mihomo"
-bin_path="${mihomo_dir}/bin/mihomo"
+bin_path="${box_dir}/bin/mihomo"
 name_mihomo_config="config.yaml"
-mihomo_config="${mihomo_dir}/mihomo/${name_mihomo_config}"
+mihomo_config="${box_dir}/mihomo/${name_mihomo_config}"
 subscription_url_mihomo=("https://sub.example.com/abc?token=subsecret111")
 githubtoken="ghp_secretvalue123456"
 mcp_enable="true"
 mcp_allow_write="%v"
 `, allowWrite)
-	mustWrite(t, filepath.Join(mihomoDir, "settings.ini"), settings, 0o644)
-	mustWrite(t, filepath.Join(mihomoDir, "mihomo", "config.yaml"), testMihomoConfig, 0o640)
+	mustWrite(t, filepath.Join(boxDir, "settings.ini"), settings, 0o644)
+	mustWrite(t, filepath.Join(boxDir, "mihomo", "config.yaml"), testMihomoConfig, 0o640)
 	fakeCore := "#!/bin/sh\n" +
 		"for a in \"$@\"; do last=\"$a\"; done\n" +
 		"if grep -q BROKEN \"$last\"; then echo \"invalid config:\"; cat \"$last\"; exit 1; fi\n" +
 		"echo \"configuration file test is successful\"\n"
-	mustWrite(t, filepath.Join(mihomoDir, "bin", "mihomo"), fakeCore, 0o755)
-	if err := os.MkdirAll(filepath.Join(mihomoDir, "run"), 0o755); err != nil {
+	mustWrite(t, filepath.Join(boxDir, "bin", "mihomo"), fakeCore, 0o755)
+	if err := os.MkdirAll(filepath.Join(boxDir, "run"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	paths := Paths{MihomoDir: mihomoDir, ModuleDir: modDir,
-		ScriptsDir: filepath.Join(mihomoDir, "scripts")}
+	paths := Paths{BoxDir: boxDir, ModuleDir: modDir,
+		ScriptsDir: filepath.Join(boxDir, "scripts")}
 	cfg, err := mcpConfigFromSettings(parseSettings(settings))
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestRedactConfigRoundTrip(t *testing.T) {
 		}
 	}
 	// Host stays visible, health-check URL untouched.
-	if !strings.Contains(redacted, "https://provider.example.com/__MIHOMO_REDACTED_") {
+	if !strings.Contains(redacted, "https://provider.example.com/__BOX_REDACTED_") {
 		t.Fatalf("provider host not visible:\n%s", redacted)
 	}
 	if !strings.Contains(redacted, "https://www.gstatic.com/generate_204") {
@@ -123,7 +123,7 @@ func TestRedactConfigRoundTrip(t *testing.T) {
 		t.Fatalf("long url path not masked: %s", r2)
 	}
 	// Unknown placeholder rejected.
-	if _, _, err := restorePlaceholders("x __MIHOMO_REDACTED_99__ y", mapping); err == nil {
+	if _, _, err := restorePlaceholders("x __BOX_REDACTED_99__ y", mapping); err == nil {
 		t.Fatal("unknown placeholder should error")
 	}
 }
@@ -195,14 +195,14 @@ func TestGetUpdateConfigFileFlow(t *testing.T) {
 	if r["placeholders_restored"].(int) == 0 {
 		t.Fatalf("placeholders not restored: %v", r)
 	}
-	onDisk, _ := os.ReadFile(filepath.Join(srv.paths.MihomoDir, "mihomo", "config.yaml"))
+	onDisk, _ := os.ReadFile(filepath.Join(srv.paths.BoxDir, "mihomo", "config.yaml"))
 	if !strings.Contains(string(onDisk), "mixed-port: 1081") ||
 		!strings.Contains(string(onDisk), "ctrl-secret-123") ||
 		!strings.Contains(string(onDisk), "TOKENPATH123") {
 		t.Fatalf("on-disk config wrong:\n%s", onDisk)
 	}
 	// Mode preserved (was 0640).
-	fi, _ := os.Stat(filepath.Join(srv.paths.MihomoDir, "mihomo", "config.yaml"))
+	fi, _ := os.Stat(filepath.Join(srv.paths.BoxDir, "mihomo", "config.yaml"))
 	if fi.Mode().Perm() != 0o640 {
 		t.Fatalf("mode = %o, want 640", fi.Mode().Perm())
 	}
@@ -243,7 +243,7 @@ func TestUpdateValidationFailureLeavesFileUntouched(t *testing.T) {
 		strings.Contains(err.Error(), "TOKENPATH123") {
 		t.Fatalf("validator output leaked secret:\n%s", err)
 	}
-	onDisk, _ := os.ReadFile(filepath.Join(srv.paths.MihomoDir, "mihomo", "config.yaml"))
+	onDisk, _ := os.ReadFile(filepath.Join(srv.paths.BoxDir, "mihomo", "config.yaml"))
 	if string(onDisk) != testMihomoConfig {
 		t.Fatal("file modified despite validation failure")
 	}
@@ -252,7 +252,7 @@ func TestUpdateValidationFailureLeavesFileUntouched(t *testing.T) {
 	if len(backups) != 0 {
 		t.Fatalf("backup created for rejected write: %v", backups)
 	}
-	entries, _ := os.ReadDir(filepath.Join(srv.paths.MihomoDir, "mihomo"))
+	entries, _ := os.ReadDir(filepath.Join(srv.paths.BoxDir, "mihomo"))
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), ".mcp-config-") {
 			t.Fatalf("temp file left behind: %s", e.Name())
@@ -260,7 +260,7 @@ func TestUpdateValidationFailureLeavesFileUntouched(t *testing.T) {
 	}
 	// Unknown placeholder rejected before validation.
 	if _, err := srv.toolUpdateConfigFile(ctx, map[string]any{
-		"target": "core", "content": "secret: __MIHOMO_REDACTED_42__\n"}); err == nil {
+		"target": "core", "content": "secret: __BOX_REDACTED_42__\n"}); err == nil {
 		t.Fatal("unknown placeholder should be rejected")
 	}
 }
@@ -339,7 +339,7 @@ func TestSettingsTargetAndSizeCap(t *testing.T) {
 		t.Fatal("oversize content should be rejected")
 	}
 	// Size cap on read.
-	mustWrite(t, filepath.Join(srv.paths.MihomoDir, "mihomo", "config.yaml"),
+	mustWrite(t, filepath.Join(srv.paths.BoxDir, "mihomo", "config.yaml"),
 		strings.Repeat("#\n", configMaxBytes), 0o644)
 	if _, err := srv.toolGetConfigFile(ctx, map[string]any{"target": "core"}); err == nil {
 		t.Fatal("oversize file read should be rejected")
@@ -374,7 +374,7 @@ func TestBackupPruneAndRestore(t *testing.T) {
 	if res.(map[string]any)["restored_from"] != newest {
 		t.Fatalf("restore result: %v", res)
 	}
-	onDisk, _ := os.ReadFile(filepath.Join(srv.paths.MihomoDir, "mihomo", "config.yaml"))
+	onDisk, _ := os.ReadFile(filepath.Join(srv.paths.BoxDir, "mihomo", "config.yaml"))
 	if !strings.Contains(string(onDisk), "mixed-port: 2011") {
 		t.Fatalf("restored content wrong:\n%s", onDisk)
 	}
@@ -391,7 +391,7 @@ func TestReloadRollback(t *testing.T) {
 	ctx := context.Background()
 	restarts := 0
 	srv.runner = func(_ context.Context, path string, args ...string) (string, error) {
-		if filepath.Base(path) == "mihomo.service" {
+		if filepath.Base(path) == "box.service" {
 			restarts++
 			return "restarted", nil
 		}
@@ -414,7 +414,7 @@ func TestReloadRollback(t *testing.T) {
 	if r["ok"] != false || r["rolled_back"] != true {
 		t.Fatalf("expected rollback: %v", r)
 	}
-	onDisk, _ := os.ReadFile(filepath.Join(srv.paths.MihomoDir, "mihomo", "config.yaml"))
+	onDisk, _ := os.ReadFile(filepath.Join(srv.paths.BoxDir, "mihomo", "config.yaml"))
 	if string(onDisk) != testMihomoConfig {
 		t.Fatalf("rollback did not restore original:\n%s", onDisk)
 	}

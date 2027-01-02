@@ -16,7 +16,7 @@ import (
 
 func readSettings(t *testing.T, srv *Server) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(srv.paths.MihomoDir, "settings.ini"))
+	data, err := os.ReadFile(filepath.Join(srv.paths.BoxDir, "settings.ini"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestPermissionRestoreRejectsOtherDiffs(t *testing.T) {
 	// Shell command hiding on the exempted line: refused.
 	evil := strings.Replace(current,
 		`mcp_allow_config_write="false"`,
-		`mcp_allow_config_write="inherit"; rm -rf /data/adb/mihomo`, 1)
+		`mcp_allow_config_write="inherit"; rm -rf /data/adb/box`, 1)
 	if _, err := srv.toolUpdateConfigFile(context.Background(), map[string]any{
 		"target": "settings", "content": evil}); err == nil {
 		t.Fatal("shell smuggling on key line should be refused")

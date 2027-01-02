@@ -19,7 +19,7 @@ import (
 // resolve the provider from the mihomo config (rule-providers) and
 // evaluate its local cache file: behavior classical|domain|ipcidr,
 // format yaml|text|mrs (mihomo binary, domain/ipcidr only, see
-// mrs.go). Provider paths must stay under the mihomo directory.
+// mrs.go). Provider paths must stay under the box directory.
 
 const (
 	ruleSetMaxFileBytes = 8 << 20
@@ -137,7 +137,7 @@ func (r *ruleSetResolver) parseMihomoProviders(content string) {
 }
 
 // resolveProviderPath maps a provider path to an absolute path that
-// must stay inside the mihomo directory (symlinks resolved when the
+// must stay inside the box directory (symlinks resolved when the
 // file exists).
 func (r *ruleSetResolver) resolveProviderPath(def *ruleProviderDef) (string, error) {
 	p := strings.TrimSpace(def.path)
@@ -147,22 +147,22 @@ func (r *ruleSetResolver) resolveProviderPath(def *ruleProviderDef) (string, err
 	}
 	if !filepath.IsAbs(p) {
 		// Relative to the config directory, which is also the
-		// core home dir (mihomo.service starts mihomo -d
-		// ${mihomo_dir}/mihomo); device-verified cache files land at
+		// core home dir (box.service starts mihomo -d
+		// ${box_dir}/mihomo); device-verified cache files land at
 		// ./rules/*.mrs under it.
 		p = filepath.Join(filepath.Dir(r.configPath), p)
 	}
 	p = filepath.Clean(p)
-	mihomoDir := filepath.Clean(r.srv.paths.MihomoDir)
+	boxDir := filepath.Clean(r.srv.paths.BoxDir)
 	if resolved, err := filepath.EvalSymlinks(p); err == nil {
 		p = resolved
-		if resolvedMihomo, err := filepath.EvalSymlinks(mihomoDir); err == nil {
-			mihomoDir = resolvedMihomo
+		if resolvedBox, err := filepath.EvalSymlinks(boxDir); err == nil {
+			boxDir = resolvedBox
 		}
 	}
-	rel, err := filepath.Rel(mihomoDir, p)
+	rel, err := filepath.Rel(boxDir, p)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-		return "", fmt.Errorf("provider 路径 %s 不在 mihomo 目录 %s 下, 拒绝读取", p, mihomoDir)
+		return "", fmt.Errorf("provider 路径 %s 不在 box 目录 %s 下, 拒绝读取", p, boxDir)
 	}
 	return p, nil
 }

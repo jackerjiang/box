@@ -12,7 +12,7 @@ import (
 
 // controllerTarget is the resolved controller endpoint for one request.
 // It is re-derived on every controller call (see controllerClient.do),
-// never cached at server start: mihomo-mcp starts before the core in
+// never cached at server start: box-mcp starts before the core in
 // start.sh, prepare_mihomo may rewrite/append controller settings after
 // that, and the user may change the controller port/secret or the core
 // config file name at any time. Caching the derivation at startup was a
@@ -36,7 +36,7 @@ func (t controllerTarget) displayAddr() string {
 }
 
 // deriveController resolves the controller base URL and secret.
-// An explicit MIHOMO_MCP_CONTROLLER_URL override wins; otherwise the core
+// An explicit BOX_MCP_CONTROLLER_URL override wins; otherwise the core
 // config is parsed so a user-customized controller address or secret
 // still works. The config file path comes from settings.ini
 // (mihomo_config/name_mihomo_config), not a hardcoded name. A
@@ -51,7 +51,7 @@ func deriveController(paths Paths) controllerTarget {
 		return controllerTarget{
 			baseURL: strings.TrimSuffix(paths.ControllerURL, "/"),
 			secret:  secret,
-			source:  "env:MIHOMO_MCP_CONTROLLER_URL",
+			source:  "env:BOX_MCP_CONTROLLER_URL",
 		}
 	}
 	bin := "mihomo"
@@ -97,8 +97,8 @@ func deriveController(paths Paths) controllerTarget {
 	}
 }
 
-// resolveCoreConfigPath mirrors mihomo.service: the running mihomo core
-// uses ${mihomo_config} from settings.ini, built from ${mihomo_dir} and
+// resolveCoreConfigPath mirrors box.service: the running mihomo core
+// uses ${mihomo_config} from settings.ini, built from ${box_dir} and
 // ${name_mihomo_config}. Expand those variables instead of assuming
 // mihomo/config.yaml — a renamed config (config.yml, a
 // subscription-specific name, ...) previously made MCP silently fall
@@ -109,10 +109,10 @@ func resolveCoreConfigPath(paths Paths, st *Settings) string {
 	dir, pathKey, nameKey, defName := "mihomo", "mihomo_config", "name_mihomo_config", "config.yaml"
 	if st != nil {
 		if raw := st.Raw[pathKey]; raw != "" {
-			if expanded := expandSettingsValue(raw, st, paths.MihomoDir); expanded != "" &&
+			if expanded := expandSettingsValue(raw, st, paths.BoxDir); expanded != "" &&
 				!strings.Contains(expanded, "$") {
 				if !filepath.IsAbs(expanded) {
-					expanded = filepath.Join(paths.MihomoDir, expanded)
+					expanded = filepath.Join(paths.BoxDir, expanded)
 				}
 				if fileExists(expanded) {
 					return expanded
@@ -122,7 +122,7 @@ func resolveCoreConfigPath(paths Paths, st *Settings) string {
 			}
 		}
 		if name := st.Raw[nameKey]; name != "" && !strings.Contains(name, "$") {
-			candidate := filepath.Join(paths.MihomoDir, dir, name)
+			candidate := filepath.Join(paths.BoxDir, dir, name)
 			if fileExists(candidate) {
 				return candidate
 			}
@@ -130,12 +130,12 @@ func resolveCoreConfigPath(paths Paths, st *Settings) string {
 	}
 	// Conventional names, .yml included.
 	for _, name := range []string{defName, "config.yml", "config.yaml", "config.json"} {
-		candidate := filepath.Join(paths.MihomoDir, dir, name)
+		candidate := filepath.Join(paths.BoxDir, dir, name)
 		if fileExists(candidate) {
 			return candidate
 		}
 	}
-	return filepath.Join(paths.MihomoDir, dir, defName)
+	return filepath.Join(paths.BoxDir, dir, defName)
 }
 
 func fileExists(path string) bool {
@@ -146,9 +146,9 @@ func fileExists(path string) bool {
 var settingsVarRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
 
 // expandSettingsValue expands $var/${var} using settings.ini values,
-// with mihomo_dir bound to the actual mihomo directory. Unknown variables
+// with box_dir bound to the actual box directory. Unknown variables
 // are left in place so the caller can reject the result.
-func expandSettingsValue(value string, st *Settings, mihomoDir string) string {
+func expandSettingsValue(value string, st *Settings, boxDir string) string {
 	for i := 0; i < 4; i++ { // bounded: values may nest one level
 		expanded := settingsVarRe.ReplaceAllStringFunc(value, func(m string) string {
 			sub := settingsVarRe.FindStringSubmatch(m)
@@ -156,8 +156,8 @@ func expandSettingsValue(value string, st *Settings, mihomoDir string) string {
 			if name == "" {
 				name = sub[2]
 			}
-			if name == "mihomo_dir" {
-				return mihomoDir
+			if name == "box_dir" {
+				return boxDir
 			}
 			if v, ok := st.Raw[name]; ok && !strings.HasPrefix(v, "(") {
 				return v

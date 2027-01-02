@@ -1,7 +1,7 @@
-id=mihomo_for_root
-name=Mihomo for Root
-version=1.2.8-mcp29
-versionCode=2027010202
+id=box_for_root
+name=Box MCP
+version=1.2.8-mcp30
+versionCode=2027010203
 author=Jacker
-description=📦 Mihomo for Root - 为Android设备提供 mihomo 专用透明代理工具箱 🚀 内置 MCP 与系统级 Tailscale
-updateJson=https://raw.githubusercontent.com/jackerjiang/mihomo-for-root/master/update.json
+description=📦 Box MCP - 为Android设备提供 mihomo 专用透明代理工具箱 🚀 内置 MCP 与系统级 Tailscale
+updateJson=https://raw.githubusercontent.com/jackerjiang/box/master/update.json

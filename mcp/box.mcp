@@ -1,0 +1,140 @@
+#!/system/bin/sh
+# box.mcp - manage the Box for Root MCP server (box-mcp).
+# Usage: /data/adb/modules/box_for_root/mcp/box.mcp {start|stop|restart|status|token}
+# (Not in PATH; always use the full path.)
+#
+# The MCP server is independent of the proxy core: it keeps running when
+# the core is stopped, the module is disabled, or manual mode is on, so
+# it can be used for remote diagnosis and recovery. It only runs when
+# mcp_enable="true" in /data/adb/box/settings.ini.
+
+box_dir="${BOX_MCP_BOX_DIR:-/data/adb/box}"
+moddir="${BOX_MCP_MODULE_DIR:-/data/adb/modules/box_for_root}"
+mcp_bin="${moddir}/mcp/box-mcp"
+settings_file="${box_dir}/settings.ini"
+pid_file="${box_dir}/run/mcp.pid"
+log_file="${box_dir}/run/mcp.log"
+token_file="${box_dir}/mcp.token"
+
+# Log rotation (1 MiB, keep .1/.2) by copytruncate: the daemon holds
+# an O_APPEND fd on the log, so renaming would leave it writing to
+# the renamed inode. Copying to .1 and truncating in place keeps the
+# inode/mode and O_APPEND writers continue at the new end. box-mcp
+# also rotates every minute while running; this covers start time.
+rotate_log() {
+  [ -f "$1" ] || return 0
+  size=$(wc -c < "$1" 2>/dev/null | tr -d ' ')
+  case "${size}" in ''|*[!0-9]*) return 0 ;; esac
+  [ "${size}" -ge 1048576 ] || return 0
+  rm -f "$1.2" 2>/dev/null
+  mv "$1.1" "$1.2" 2>/dev/null
+  cp -p "$1" "$1.1" 2>/dev/null && : > "$1"
+}
+
+mcp_setting() {
+  # Print the value of a settings.ini key without sourcing the file.
+  sed -n "s/^$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}.*/\1/p" "${settings_file}" 2>/dev/null | head -n 1
+}
+
+mcp_enabled() {
+  [ "$(mcp_setting mcp_enable)" = "true" ]
+}
+
+mcp_pid() {
+  [ -f "${pid_file}" ] || return 1
+  pid=$(cat "${pid_file}" 2>/dev/null)
+  case "${pid}" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  kill -0 "${pid}" 2>/dev/null || return 1
+  # Guard against pid reuse: only treat it as ours if cmdline matches.
+  if [ -r "/proc/${pid}/cmdline" ]; then
+    tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null | grep -q "box-mcp" || return 1
+  fi
+  echo "${pid}"
+}
+
+mcp_start() {
+  if ! mcp_enabled; then
+    echo "MCP 未启用 (settings.ini 中 mcp_enable 不是 true)，跳过启动。"
+    return 0
+  fi
+  case "${BOX_MCP_ARCH:-$(uname -m)}" in
+    aarch64|arm64) ;;
+    *)
+      echo "MCP 不可用: 当前架构 $(uname -m) 不是 arm64。"
+      return 0
+      ;;
+  esac
+  if [ ! -x "${mcp_bin}" ]; then
+    echo "MCP 不可用: 未找到可执行文件 ${mcp_bin}"
+    return 0
+  fi
+  if pid=$(mcp_pid); then
+    echo "MCP 已在运行 (pid ${pid})。"
+    return 0
+  fi
+  mkdir -p "${box_dir}/run" >/dev/null 2>&1
+  rotate_log "${log_file}"
+  BOX_MCP_BOX_DIR="${box_dir}" BOX_MCP_MODULE_DIR="${moddir}" \
+    "${mcp_bin}" >> "${log_file}" 2>&1 &
+  echo $! > "${pid_file}"
+  sleep 1
+  if pid=$(mcp_pid); then
+    echo "MCP 已启动 (pid ${pid})，监听 $(mcp_setting mcp_listen)。"
+  else
+    echo "MCP 启动失败，请查看日志 ${log_file}。"
+    rm -f "${pid_file}"
+    return 1
+  fi
+}
+
+mcp_stop() {
+  if pid=$(mcp_pid); then
+    kill "${pid}" 2>/dev/null
+    i=0
+    while [ "${i}" -lt 5 ] && kill -0 "${pid}" 2>/dev/null; do
+      sleep 1
+      i=$((i + 1))
+    done
+    kill -9 "${pid}" 2>/dev/null
+    echo "MCP 已停止 (pid ${pid})。"
+  else
+    echo "MCP 未运行。"
+  fi
+  rm -f "${pid_file}"
+}
+
+mcp_status() {
+  if pid=$(mcp_pid); then
+    echo "MCP 运行中 (pid ${pid})，监听 $(mcp_setting mcp_listen)，写权限 mcp_allow_write=$(mcp_setting mcp_allow_write)，配置写 mcp_allow_config_write=$(mcp_setting mcp_allow_config_write)。"
+  elif mcp_enabled; then
+    echo "MCP 已启用但未运行。执行 ${moddir}/mcp/box.mcp start 启动，日志: ${log_file}"
+    return 1
+  else
+    echo "MCP 未启用 (mcp_enable 不是 true)。"
+  fi
+}
+
+mcp_token() {
+  if [ -x "${mcp_bin}" ]; then
+    BOX_MCP_BOX_DIR="${box_dir}" "${mcp_bin}" -gen-token
+  elif [ -f "${token_file}" ]; then
+    cat "${token_file}"
+  else
+    echo "MCP 二进制不存在且 token 文件尚未生成。" >&2
+    return 1
+  fi
+}
+
+case "$1" in
+  start) mcp_start ;;
+  stop) mcp_stop ;;
+  restart) mcp_stop; mcp_start ;;
+  status) mcp_status ;;
+  token) mcp_token ;;
+  *)
+    echo "用法: $0 {start|stop|restart|status|token}" >&2
+    exit 1
+    ;;
+esac

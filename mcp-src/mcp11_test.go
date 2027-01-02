@@ -142,7 +142,7 @@ rules:
 
 // Provider relative paths (./rules/*.mrs, as on Jiang's device)
 // resolve against the config directory, which is also the core
-// home dir (mihomo.service -d/-D ${mihomo_dir}/${bin_name}).
+// home dir (box.service -d/-D ${box_dir}/${bin_name}).
 func TestProviderPathRelativeToConfigDir(t *testing.T) {
 	srv, cfgDir := setupRuleSetServer(t)
 	st, err := srv.settings()

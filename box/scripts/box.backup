@@ -1,0 +1,145 @@
+#!/system/bin/sh
+# box.backup - export/import Box MCP migration backup.
+# Usage: box.backup export [output.tar.gz]
+#        box.backup import [backup.tar.gz]   (default: newest in Download)
+#
+# WARNING: the archive contains secrets (MCP token, controller secret,
+# Tailscale auth key and device identity, core config with subscription
+# URLs). Never share it. /sdcard cannot enforce file modes, so move it
+# to a safe place and delete the copy on the phone after migrating.
+
+box_dir="${BOX_BACKUP_BOX_DIR:-/data/adb/box}"
+download_dir="${BOX_BACKUP_DOWNLOAD_DIR:-/sdcard/Download}"
+moddir="${BOX_BACKUP_MODULE_DIR:-/data/adb/modules/box_for_root}"
+settings_file="${box_dir}/settings.ini"
+tar_bin="${BOX_BACKUP_TAR:-tar}"
+
+die() { echo "box.backup: $*" >&2; exit 1; }
+warn_secrets() {
+  echo "警告：备份包含密钥（MCP token、controller secret、Tailscale authkey 与设备身份、含订阅链接的核心配置），切勿外传；迁移后请删除手机上的副本。"
+}
+
+setting() {
+  sed -n "s/^$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}.*/\1/p" "${settings_file}" 2>/dev/null | head -n 1
+}
+
+# Resolve current core config relative path (e.g. mihomo/config.yaml).
+core_config_rel() {
+  bin_name="$(setting bin_name)"; [ -n "${bin_name}" ] || bin_name="mihomo"
+  if [ "${bin_name}" != "mihomo" ]; then
+    die "bin_name=\"${bin_name}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，请将 settings.ini 的 bin_name 改回 \"mihomo\" 后再备份（未自动修改配置）。"
+  fi
+  name="$(setting name_mihomo_config)"; [ -n "${name}" ] || name="config.yaml"
+  case "${name}" in */*|..*) die "核心配置名不安全：${name}" ;; esac
+  echo "mihomo/${name}"
+}
+
+# Relative paths (under box/) included in a backup, existing ones only.
+backup_items() {
+  echo "settings.ini"
+  echo "$(core_config_rel)"
+  for f in mcp.token mcp.controller-secret tailscale.authkey; do
+    [ -f "${box_dir}/${f}" ] && echo "${f}"
+  done
+  [ -d "${box_dir}/tailscale-state" ] && echo "tailscale-state"
+}
+
+do_export() {
+  out="${1:-${download_dir}/box-backup-$(date +%Y%m%d-%H%M%S).tar.gz}"
+  [ -f "${settings_file}" ] || die "找不到 ${settings_file}"
+  core_rel="$(core_config_rel)" || exit 1
+  [ -f "${box_dir}/${core_rel}" ] || die "找不到核心配置 ${box_dir}/${core_rel}"
+  mkdir -p "$(dirname "${out}")" || die "无法创建输出目录"
+  stage="$(mktemp -d "${box_dir}/run/.box-backup.XXXXXX" 2>/dev/null || mktemp -d)" || die "mktemp 失败"
+  trap 'rm -rf "${stage}"' EXIT INT TERM
+  mkdir -p "${stage}/box"
+  : > "${stage}/MANIFEST"
+  backup_items | while IFS= read -r rel; do
+    mkdir -p "${stage}/box/$(dirname "${rel}")"
+    cp -a "${box_dir}/${rel}" "${stage}/box/${rel}" || exit 1
+    if [ -d "${box_dir}/${rel}" ]; then
+      (cd "${stage}" && find "box/${rel}" -type f) >> "${stage}/MANIFEST"
+    else
+      echo "box/${rel}" >> "${stage}/MANIFEST"
+    fi
+  done || die "复制备份文件失败"
+  { echo "# box-backup v1"; echo "# created $(date '+%Y-%m-%d %H:%M:%S')"; cat "${stage}/MANIFEST"; } > "${stage}/MANIFEST.tmp"
+  mv "${stage}/MANIFEST.tmp" "${stage}/MANIFEST"
+  (cd "${stage}" && "${tar_bin}" -czf "${out}.tmp" MANIFEST box) || die "打包失败"
+  mv "${out}.tmp" "${out}" || die "写入 ${out} 失败"
+  chmod 600 "${out}" 2>/dev/null
+  warn_secrets
+  echo "已导出：${out}"
+  grep -v '^#' "${stage}/MANIFEST" | sed 's/^/  /'
+}
+
+allowed_entry() {
+  case "$1" in
+    MANIFEST|box/settings.ini|box/mcp.token|box/mcp.controller-secret|box/tailscale.authkey) return 0 ;;
+    box/tailscale-state/*) return 0 ;;
+    box/mihomo/*)
+      case "$1" in */*/*/*) return 1 ;; *) return 0 ;; esac ;;
+    *) return 1 ;;
+  esac
+}
+
+latest_backup() {
+  ls -t "${download_dir}"/box-backup*.tar.gz 2>/dev/null | head -n 1
+}
+
+do_import() {
+  src="${1:-$(latest_backup)}"
+  [ -n "${src}" ] && [ -f "${src}" ] || die "找不到备份文件（默认取 ${download_dir}/box-backup*.tar.gz 最新一份）"
+  warn_secrets
+  stage="$(mktemp -d "${box_dir}/run/.box-import.XXXXXX" 2>/dev/null || mktemp -d)" || die "mktemp 失败"
+  trap 'rm -rf "${stage}"' EXIT INT TERM
+  # Validate listing before extracting anything.
+  "${tar_bin}" -tzf "${src}" > "${stage}/listing" 2>/dev/null || die "不是有效的 tar.gz：${src}"
+  while IFS= read -r entry; do
+    entry="${entry%/}"
+    [ -n "${entry}" ] || continue
+    case "${entry}" in /*|*../*|../*|*/..) die "备份含不安全路径：${entry}" ;; esac
+    case "${entry}" in box|box/tailscale-state|box/mihomo) continue ;; esac
+    allowed_entry "${entry}" || die "备份含清单外文件，拒绝导入：${entry}（其他内核已移除，只支持 mihomo 核心配置）"
+  done < "${stage}/listing"
+  grep -qx "MANIFEST" "${stage}/listing" || die "备份缺 MANIFEST，拒绝导入"
+  grep -qx "box/settings.ini" "${stage}/listing" || die "备份缺 settings.ini，拒绝导入"
+  mkdir -p "${stage}/extract"
+  (cd "${stage}/extract" && "${tar_bin}" -xzf "${src}") || die "解包失败"
+  # Manifest entries must all exist in the archive.
+  grep -v '^#' "${stage}/extract/MANIFEST" | while IFS= read -r rel; do
+    [ -n "${rel}" ] || continue
+    allowed_entry "${rel}" || { echo "box.backup: MANIFEST 含清单外文件：${rel}" >&2; exit 1; }
+    [ -f "${stage}/extract/${rel}" ] || { echo "box.backup: MANIFEST 文件缺失：${rel}" >&2; exit 1; }
+  done || die "MANIFEST 校验失败"
+  # Back up current files before overwriting.
+  mkdir -p "${box_dir}/run"
+  before="${box_dir}/run/backup-before-import-$(date +%Y%m%d-%H%M%S).tar.gz"
+  if [ -f "${settings_file}" ]; then
+    BOX_BACKUP_BOX_DIR="${box_dir}" sh "$0" export "${before}" >/dev/null 2>&1 \
+      && echo "当前文件已备份：${before}" || echo "警告：导入前备份失败，继续导入"
+  fi
+  cp -a "${stage}/extract/box/." "${box_dir}/" || die "恢复文件失败"
+  imported_bin="$(setting bin_name)"
+  if [ -n "${imported_bin}" ] && [ "${imported_bin}" != "mihomo" ]; then
+    echo "警告：导入的 settings.ini 中 bin_name=\"${imported_bin}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，核心不会启动，请将 bin_name 改回 \"mihomo\"（未自动修改配置）。" >&2
+  fi
+  chmod 600 "${box_dir}/mcp.token" "${box_dir}/mcp.controller-secret" "${box_dir}/tailscale.authkey" 2>/dev/null
+  chmod 700 "${box_dir}/tailscale-state" 2>/dev/null
+  echo "已导入：${src}"
+  if [ "${BOX_BACKUP_NO_RESTART:-}" = "1" ]; then
+    echo "请重启核心、MCP 与 Tailscale 使恢复生效。"
+    return 0
+  fi
+  echo "正在重启核心、MCP 与 Tailscale…"
+  [ -x "${box_dir}/scripts/box.service" ] && "${box_dir}/scripts/box.service" restart >/dev/null 2>&1
+  [ -x "${moddir}/mcp/box.mcp" ] && "${moddir}/mcp/box.mcp" restart >/dev/null 2>&1
+  [ -x "${moddir}/tailscale/box.tailscale" ] && "${moddir}/tailscale/box.tailscale" restart >/dev/null 2>&1
+  echo "完成。如服务未起来，手动执行 box.service/box.mcp/box.tailscale restart。"
+}
+
+case "${1:-}" in
+  export) do_export "$2" ;;
+  import) do_import "$2" ;;
+  *) echo "用法：box.backup export [输出.tar.gz] | import [备份.tar.gz]" >&2; exit 2 ;;
+esac

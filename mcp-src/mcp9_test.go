@@ -14,7 +14,7 @@ import (
 
 func appendSettings(t *testing.T, srv *Server, extra string) {
 	t.Helper()
-	path := filepath.Join(srv.paths.MihomoDir, "settings.ini")
+	path := filepath.Join(srv.paths.BoxDir, "settings.ini")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -33,9 +33,9 @@ func TestMaintenanceTools(t *testing.T) {
 		return "\x1b[1;34m2026-12-29 [Info]: 开始下载: https://sub.example.com/secretpath?token=LEAK123456\x1b[0m\n更新完成", nil
 	}
 	for _, tc := range []struct{ tool, wantCall string }{
-		{"update_subscription", "mihomo.tool subs"},
-		{"update_geo", "mihomo.tool geox"},
-		{"update_cnip", "mihomo.tool upcnip"},
+		{"update_subscription", "box.tool subs"},
+		{"update_geo", "box.tool geox"},
+		{"update_cnip", "box.tool upcnip"},
 	} {
 		result := toolCall(t, srv, tc.tool, `{}`)
 		text := toolText(result)
@@ -49,7 +49,7 @@ func TestMaintenanceTools(t *testing.T) {
 			t.Fatalf("%s output not masked to scheme://host: %s", tc.tool, text)
 		}
 	}
-	if strings.Join(calls, ";") != "mihomo.tool subs;mihomo.tool geox;mihomo.tool upcnip" {
+	if strings.Join(calls, ";") != "box.tool subs;box.tool geox;box.tool upcnip" {
 		t.Fatalf("runner calls = %v", calls)
 	}
 }
@@ -123,7 +123,7 @@ func TestMaintenanceWriteGate(t *testing.T) {
 func setupRuleSetServer(t *testing.T) (*Server, string) {
 	t.Helper()
 	srv, _ := setupTestServer(t, false)
-	cfgDir := filepath.Join(srv.paths.MihomoDir, "mihomo")
+	cfgDir := filepath.Join(srv.paths.BoxDir, "mihomo")
 	rulesDir := filepath.Join(cfgDir, "ruleset")
 	if err := os.MkdirAll(rulesDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -224,8 +224,8 @@ func TestRuleSetEvaluation(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("evalRuleSet(%s, %+v) = %s (%s), want %s", tc.name, tc.in, got, reason, tc.want)
 		}
-		if tc.name == "escape-set" && !strings.Contains(reason, "不在 mihomo 目录") {
-			t.Errorf("escape-set reason should mention mihomo dir confinement: %s", reason)
+		if tc.name == "escape-set" && !strings.Contains(reason, "不在 box 目录") {
+			t.Errorf("escape-set reason should mention box dir confinement: %s", reason)
 		}
 		if tc.name == "mrs-set" && !strings.Contains(reason, "mrs") {
 			t.Errorf("mrs-set reason should mention format=mrs: %s", reason)

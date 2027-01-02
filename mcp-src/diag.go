@@ -101,7 +101,7 @@ func (s *Server) toolGetRequestLogs(_ context.Context, args map[string]any) (any
 	if bin != filepath.Base(bin) || strings.Contains(bin, "..") {
 		return nil, fmt.Errorf("invalid bin_name in settings.ini")
 	}
-	// mihomo.service redirects core stdout/stderr to run/<bin>.log
+	// box.service redirects core stdout/stderr to run/<bin>.log
 	// (bin_log), rotating the previous run to <bin>.old.log. File tail
 	// gives real history, unlike the controller /logs websocket which
 	// only streams new lines.
@@ -1274,15 +1274,15 @@ func (s *Server) toolGetCoreMemory(ctx context.Context, _ map[string]any) (any, 
 	} else {
 		out["controller_memory_note"] = unsupportedCoreError(bin).Error() + "; 仅报进程 RSS"
 	}
-	// Process RSS from /proc via mihomo.pid.
-	pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "mihomo.pid"))
+	// Process RSS from /proc via box.pid.
+	pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "box.pid"))
 	if err != nil {
-		out["process_note"] = "无 mihomo.pid, 核心可能未运行"
+		out["process_note"] = "无 box.pid, 核心可能未运行"
 		return out, nil
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(pidData)))
 	if err != nil || pid <= 0 {
-		out["process_note"] = "mihomo.pid 内容不合法"
+		out["process_note"] = "box.pid 内容不合法"
 		return out, nil
 	}
 	out["pid"] = pid

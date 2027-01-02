@@ -1,4 +1,4 @@
-module mihomomcp
+module boxmcp
 
 go 1.23
 

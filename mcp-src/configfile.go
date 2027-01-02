@@ -25,7 +25,7 @@ import (
 // Safety model:
 //   - Reads default to redacted: secret/password/uuid/token values and
 //     subscription URL credentials are replaced with stable placeholders
-//     (__MIHOMO_REDACTED_n__, numbered by order of appearance). The mapping
+//     (__BOX_REDACTED_n__, numbered by order of appearance). The mapping
 //     never leaves the device.
 //   - Writes are gated by mcp_allow_write plus the config-level
 //     mcp_allow_config_write permission (enforced in callTool;
@@ -84,11 +84,11 @@ func (s *Server) resolveConfigTarget(target string) (path, bin string, err error
 			return "", "", err
 		}
 		path = resolveCoreConfigPath(s.paths, st)
-		// The config must live under the mihomo directory; a settings.ini
+		// The config must live under the box directory; a settings.ini
 		// pointing elsewhere is not something MCP should read/write.
-		if rel, rerr := filepath.Rel(s.paths.MihomoDir, path); rerr != nil ||
+		if rel, rerr := filepath.Rel(s.paths.BoxDir, path); rerr != nil ||
 			rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-			return "", "", fmt.Errorf("核心配置路径 %s 不在 %s 下, 拒绝通过 MCP 读写", path, s.paths.MihomoDir)
+			return "", "", fmt.Errorf("核心配置路径 %s 不在 %s 下, 拒绝通过 MCP 读写", path, s.paths.BoxDir)
 		}
 		return path, bin, nil
 	case "settings":
@@ -107,12 +107,10 @@ func normalizeTarget(target string) string {
 
 // --- redaction with placeholders ---
 
-// Legacy __BOX_REDACTED_n__ placeholders (pre-rename reads) are still
-// recognised on restore; new redactions always emit __MIHOMO_REDACTED_n__.
-var placeholderRe = regexp.MustCompile(`__(?:MIHOMO|BOX)_REDACTED_(\d+)__`)
+var placeholderRe = regexp.MustCompile(`__BOX_REDACTED_(\d+)__`)
 
 func placeholderName(n int) string {
-	return fmt.Sprintf("__MIHOMO_REDACTED_%d__", n)
+	return fmt.Sprintf("__BOX_REDACTED_%d__", n)
 }
 
 // Sensitive key names in core configs (YAML `password: x`, JSON
@@ -221,7 +219,7 @@ func urlMaskSpan(raw string, forcePath bool) (relStart int, masked string, ok bo
 	return schemeEnd + 3 + authEnd, tail, true
 }
 
-// redactConfig replaces sensitive values with __MIHOMO_REDACTED_n__
+// redactConfig replaces sensitive values with __BOX_REDACTED_n__
 // placeholders numbered by order of appearance, and returns the
 // placeholder -> original mapping (device-side only).
 func redactConfig(content, target string) (string, map[string]string) {
@@ -303,9 +301,7 @@ func restorePlaceholders(content string, mapping map[string]string) (string, int
 	restored := 0
 	var unknown []string
 	out := placeholderRe.ReplaceAllStringFunc(content, func(ph string) string {
-		// Legacy pre-rename placeholder: look up by the new name.
-		key := strings.Replace(ph, "__BOX_REDACTED_", "__MIHOMO_REDACTED_", 1)
-		if orig, ok := mapping[key]; ok {
+		if orig, ok := mapping[ph]; ok {
 			restored++
 			return orig
 		}
@@ -358,7 +354,7 @@ func (s *Server) toolGetConfigFile(_ context.Context, args map[string]any) (any,
 		text, mapping := redactConfig(string(data), target)
 		out["content"] = text
 		out["redacted_count"] = len(mapping)
-		out["note"] = "敏感值已替换为 __MIHOMO_REDACTED_n__ 占位符。编辑后用 update_config_file 回传时保留占位符原样, 服务端会从当前文件恢复原值; 不要改动或编造占位符。redact=false 可读原文(会记审计)。"
+		out["note"] = "敏感值已替换为 __BOX_REDACTED_n__ 占位符。编辑后用 update_config_file 回传时保留占位符原样, 服务端会从当前文件恢复原值; 不要改动或编造占位符。redact=false 可读原文(会记审计)。"
 	} else {
 		out["content"] = string(data)
 		out["redacted_count"] = 0
@@ -630,10 +626,10 @@ func (s *Server) validateConfigContent(ctx context.Context, target, bin, tmpPath
 func (s *Server) coreBinPath() string {
 	if st, err := s.settings(); err == nil {
 		if raw := st.Raw["bin_path"]; raw != "" {
-			if expanded := expandSettingsValue(raw, st, s.paths.MihomoDir); expanded != "" &&
+			if expanded := expandSettingsValue(raw, st, s.paths.BoxDir); expanded != "" &&
 				!strings.Contains(expanded, "$") {
 				if !filepath.IsAbs(expanded) {
-					expanded = filepath.Join(s.paths.MihomoDir, expanded)
+					expanded = filepath.Join(s.paths.BoxDir, expanded)
 				}
 				if fi, err := os.Stat(expanded); err == nil && !fi.IsDir() {
 					return expanded
@@ -641,7 +637,7 @@ func (s *Server) coreBinPath() string {
 			}
 		}
 	}
-	candidate := filepath.Join(s.paths.MihomoDir, "bin", "mihomo")
+	candidate := filepath.Join(s.paths.BoxDir, "bin", "mihomo")
 	if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
 		return candidate
 	}
@@ -649,7 +645,7 @@ func (s *Server) coreBinPath() string {
 }
 
 // validateSettingsContent checks settings.ini as what it is: a shell
-// script sourced by the Mihomo scripts. The shipped file mixes
+// script sourced by the Box scripts. The shipped file mixes
 // key=value assignments with shell segments (busybox PATH probe,
 // mkdir, arrays), so a per-line key=value requirement rejects the
 // real file. Validation is `sh -n` syntax check on the temp file
@@ -849,7 +845,7 @@ func (s *Server) writeConfigFileOpts(ctx context.Context, target, path, bin stri
 			"diff_removed":   removed,
 			"diff_truncated": truncated,
 			"reload":         map[string]any{"requested": reload, "performed": false},
-			"note":           "dry_run: 已完成占位符恢复与校验并生成脱敏 diff, 未写文件、未备份、未 reload。diff 中敏感值统一为 __MIHOMO_REDACTED__。",
+			"note":           "dry_run: 已完成占位符恢复与校验并生成脱敏 diff, 未写文件、未备份、未 reload。diff 中敏感值统一为 __BOX_REDACTED__。",
 		}
 		if warning != "" {
 			result["validation_warning"] = warning
@@ -887,7 +883,7 @@ func (s *Server) writeConfigFileOpts(ctx context.Context, target, path, bin stri
 
 	if reload {
 		reloadInfo := result["reload"].(map[string]any)
-		out, restartErr := s.runScript(ctx, 120*time.Second, "mihomo.service", "restart")
+		out, restartErr := s.runScript(ctx, 120*time.Second, "box.service", "restart")
 		reloadInfo["output"] = out
 		health := s.waitCoreHealthy(ctx, target, bin, preHealth)
 		coreUp := restartErr == nil && health.ok
@@ -900,7 +896,7 @@ func (s *Server) writeConfigFileOpts(ctx context.Context, target, path, bin stri
 			reloadInfo["health_detail"] = health.detail
 		}
 		if target == "settings" {
-			reloadInfo["note"] = "settings 已随核心重启生效; mcp_allow_write/mcp_allow_config_write/mcp_allow_cidrs 热重读即时生效, mcp_enable/mcp_listen/token 需另行重启 MCP (/data/adb/modules/mihomo_for_root/mcp/mihomo.mcp restart)"
+			reloadInfo["note"] = "settings 已随核心重启生效; mcp_allow_write/mcp_allow_config_write/mcp_allow_cidrs 热重读即时生效, mcp_enable/mcp_listen/token 需另行重启 MCP (/data/adb/modules/box_for_root/mcp/box.mcp restart)"
 		}
 		if !coreUp {
 			reason := health.reason
@@ -920,7 +916,7 @@ func (s *Server) writeConfigFileOpts(ctx context.Context, target, path, bin stri
 			}
 			if backupName != "" {
 				if rbErr := s.restoreBackupFile(target, path, backupName); rbErr == nil {
-					out2, _ := s.runScript(ctx, 120*time.Second, "mihomo.service", "restart")
+					out2, _ := s.runScript(ctx, 120*time.Second, "box.service", "restart")
 					reloadInfo["rollback_output"] = out2
 					result["rolled_back"] = true
 					result["rolled_back_to"] = backupName
@@ -974,7 +970,7 @@ func (s *Server) restoreBackupFile(target, path, backupName string) error {
 // coreRunning reports whether the core pid file points at a live
 // process. A field so tests can substitute it.
 func (s *Server) coreRunning() bool {
-	pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "mihomo.pid"))
+	pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "box.pid"))
 	if err != nil {
 		return false
 	}
@@ -1105,19 +1101,19 @@ func (s *Server) waitCoreHealthy(ctx context.Context, target, bin string, pre co
 // --- redacted diff for dry_run ---
 
 // redactedConfigDiff diffs old vs new after redacting both sides and
-// normalizing placeholder numbering (__MIHOMO_REDACTED_n__ ->
-// __MIHOMO_REDACTED__) so renumbering alone produces no noise. Every
+// normalizing placeholder numbering (__BOX_REDACTED_n__ ->
+// __BOX_REDACTED__) so renumbering alone produces no noise. Every
 // original secret value from either side, plus the MCP token and
 // controller secret, is scrubbed from the output as a second line of
 // defense. A changed secret therefore shows as an unchanged
-// __MIHOMO_REDACTED__ line; that is deliberate (no secret-derived
+// __BOX_REDACTED__ line; that is deliberate (no secret-derived
 // fingerprint is emitted). Output is capped at 200 diff lines /
 // 16KiB with a truncated flag; counts are always exact.
 func redactedConfigDiff(oldText, newText, target string, extraSecrets ...string) (diff string, added, removed int, truncated bool) {
 	oldRedacted, oldMapping := redactConfig(oldText, target)
 	newRedacted, newMapping := redactConfig(newText, target)
 	normalize := func(text string) string {
-		return placeholderRe.ReplaceAllString(text, "__MIHOMO_REDACTED__")
+		return placeholderRe.ReplaceAllString(text, "__BOX_REDACTED__")
 	}
 	oldLines := splitDiffLines(normalize(oldRedacted))
 	newLines := splitDiffLines(normalize(newRedacted))
@@ -1149,7 +1145,7 @@ func redactedConfigDiff(oldText, newText, target string, extraSecrets ...string)
 		line := string(op.kind) + " " + op.text + "\n"
 		for _, secret := range secrets {
 			if secret != "" {
-				line = strings.ReplaceAll(line, secret, "__MIHOMO_REDACTED__")
+				line = strings.ReplaceAll(line, secret, "__BOX_REDACTED__")
 			}
 		}
 		line = redactText(line)

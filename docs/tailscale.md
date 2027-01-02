@@ -1,54 +1,54 @@
 # Tailscale 使用说明
 
-Mihomo for Root（fork 自 boxproxy/box）内置了官方 Tailscale（`tailscaled` + `tailscale` CLI，
+Box for Root 内置了官方 Tailscale（`tailscaled` + `tailscale` CLI，
 arm64 静态包，定版 1.106.6），以 root 运行、独立 tun 接口
 （`tailscale0`），作为一台独立设备加入你的 tailnet。类似 Quantumult X
 内置 Tailscale 的做法：不占用 Android 的 VPN 名额，不需要再装
-Tailscale App，与 Mihomo 的 TUN / TPROXY / Redirect 等模式共存。
+Tailscale App，与 Box 的 TUN / TPROXY / Redirect 等模式共存。
 
 **默认关闭。** 开启后手机全系统都能访问 tailnet 内设备
 （NAS、家里电脑等），AI 客户端也能经 MagicDNS 名连 MCP 服务。
 
 ## 开启步骤
 
-1. 编辑 `/data/adb/mihomo/settings.ini`，把 `tailscale_enable="false"`
-   改为 `"true"`，按需改 `tailscale_hostname`（默认 `mihomo`）。
+1. 编辑 `/data/adb/box/settings.ini`，把 `tailscale_enable="false"`
+   改为 `"true"`，按需改 `tailscale_hostname`（默认 `box`）。
 2. 选择登录方式（二选一）：
    - **Auth key（推荐）**：在 Tailscale 管理后台生成 auth key，
-     写入 `/data/adb/mihomo/tailscale.authkey` 并设权限 600：
+     写入 `/data/adb/box/tailscale.authkey` 并设权限 600：
      ```sh
-     su -c 'printf %s "tskey-auth-..." > /data/adb/mihomo/tailscale.authkey'
-     su -c 'chmod 600 /data/adb/mihomo/tailscale.authkey'
+     su -c 'printf %s "tskey-auth-..." > /data/adb/box/tailscale.authkey'
+     su -c 'chmod 600 /data/adb/box/tailscale.authkey'
      ```
      key 只经 `--auth-key=file:` 传给 CLI，不出现在进程命令行、
      日志或 `settings.ini` 里。不要把 key 粘贴到聊天软件或截图。
    - **浏览器登录**：不放 authkey 文件，启动后执行
-     `/data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale login-url` 拿到登录链接，在浏览器打开完成登录。
+     `/data/adb/modules/box_for_root/tailscale/box.tailscale login-url` 拿到登录链接，在浏览器打开完成登录。
      登录转 Running 后 monitor 会自动确保 5200 goto 路由影子规则，无需手动 fix-rules。
 3. 重启设备，或以 root 执行：
-   `/data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale restart`
-4. 验证：`/data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale status` 应显示 `Running` 和本机
+   `/data/adb/modules/box_for_root/tailscale/box.tailscale restart`
+4. 验证：`/data/adb/modules/box_for_root/tailscale/box.tailscale status` 应显示 `Running` 和本机
    100.x 地址；其他 tailnet 设备应能 ping 通
    `<hostname>.<tailnet>.ts.net`。
 
-设备身份（节点密钥等）保存在 `/data/adb/mihomo/tailscale-state/`
+设备身份（节点密钥等）保存在 `/data/adb/box/tailscale-state/`
 （权限 700），升级模块时自动保留，不需要重新登录。
-**卸载模块会删除整个 `/data/adb/mihomo`**，包括状态和 authkey，
+**卸载模块会删除整个 `/data/adb/box`**，包括状态和 authkey，
 重装后需要重新登录。
 
 ## 管理命令
 
 ```sh
-su -c /data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale status     # 状态
-su -c /data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale start      # 启动并上线
-su -c /data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale stop       # 下线并停止
-su -c /data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale restart    # 改设置后重启生效
-su -c /data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale fix-rules  # 手动修正 Android 路由规则(平时 monitor 自动做)
-su -c /data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale login-url  # 浏览器登录链接
+su -c /data/adb/modules/box_for_root/tailscale/box.tailscale status     # 状态
+su -c /data/adb/modules/box_for_root/tailscale/box.tailscale start      # 启动并上线
+su -c /data/adb/modules/box_for_root/tailscale/box.tailscale stop       # 下线并停止
+su -c /data/adb/modules/box_for_root/tailscale/box.tailscale restart    # 改设置后重启生效
+su -c /data/adb/modules/box_for_root/tailscale/box.tailscale fix-rules  # 手动修正 Android 路由规则(平时 monitor 自动做)
+su -c /data/adb/modules/box_for_root/tailscale/box.tailscale login-url  # 浏览器登录链接
 ```
 
-日志在 `/data/adb/mihomo/run/tailscaled.log`。
-改 `tailscale_*` 设置后必须 `/data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale restart`（或重启设备）。
+日志在 `/data/adb/box/run/tailscaled.log`。
+改 `tailscale_*` 设置后必须 `/data/adb/modules/box_for_root/tailscale/box.tailscale restart`（或重启设备）。
 
 MCP 启用时可用 `get_tailscale_status` 查看状态摘要；
 `mcp_allow_write="true"` 时可用 `restart_tailscale` 远程重启。
@@ -58,7 +58,7 @@ MCP 启用时可用 `get_tailscale_status` 查看状态摘要；
 | 设置 | 默认 | 说明 |
 | --- | --- | --- |
 | `tailscale_enable` | `false` | 总开关 |
-| `tailscale_hostname` | `mihomo` | tailnet 设备名 |
+| `tailscale_hostname` | `box` | tailnet 设备名 |
 | `tailscale_accept_routes` | `true` | 接受其他设备广播的子网路由 |
 | `tailscale_accept_dns` | `false` | 接受 Tailscale DNS 设置（见下） |
 | `tailscale_allow_incoming` | `true` | 允许 tailnet 设备主动连入；`false` = shields-up |
@@ -87,7 +87,7 @@ DERP 直连 IP 也可能被墙，结果是登录不上、`login-url` 也出不�
 - `auto`（默认）：启动时自动探测本机 mihomo 入口——读配置的
   `mixed-port`，其次 `port`（http），其次 `socks-port`（socks5）。
   探测不到时打警告并直连，**不会猜端口**。日志
-  （`/data/adb/mihomo/run/tailscaled.log`）会写明实际使用的代理端点。
+  （`/data/adb/box/run/tailscaled.log`）会写明实际使用的代理端点。
 - 填 URL（如 `http://127.0.0.1:1080`）：原样使用。带账号密码时
   日志里会自动脱敏。
 - `off` 或留空：不使用代理，tailscaled 直连（直连通畅的网络可用）。
@@ -95,7 +95,7 @@ DERP 直连 IP 也可能被墙，结果是登录不上、`login-url` 也出不�
 同时 `NO_PROXY` 会包含 `127.0.0.1,localhost,100.64.0.0/10`，
 保证本机与 tailnet 流量不被送进代理。代理环境变量只在守护进程
 启动时生效，改完设置需执行
-`/data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale restart`。
+`/data/adb/modules/box_for_root/tailscale/box.tailscale restart`。
 
 另外，启用 Tailscale 后核心准备配置时还会给 mihomo 的
 `dns.fake-ip-filter` 自动注入 `controlplane.tailscale.com`、
@@ -105,9 +105,9 @@ DERP 直连 IP 也可能被墙，结果是登录不上、`login-url` 也出不�
 `fake-ip-filter-mode: whitelist` 时语义相反、不会注入并打警告。
 这只解决解析，**直连被墙时仍需上面的代理**。
 
-## 与 Mihomo 透明代理的共存原理
+## 与 Box 透明代理的共存原理
 
-- **tailnet 网段绕过捕获**：`100.64.0.0/10` 本就在 Mihomo 的内网绕过表
+- **tailnet 网段绕过捕获**：`100.64.0.0/10` 本就在 Box 的内网绕过表
   里；本次补上了 IPv6 的 `fd7a:115c:a1e0::/48`（无条件生效，
   该网段是 Tailscale 专用 ULA，即使你用官方 App 也应绕过）。
 - **MagicDNS 豁免**：发往 `100.100.100.100:53`
@@ -116,7 +116,7 @@ DERP 直连 IP 也可能被墙，结果是登录不上、`login-url` 也出不�
   NAT DNS 链、TUN bypass 链都已覆盖。
 - **tailscaled 自身流量豁免**：控制面、DERP、WireGuard 端点都是
   公网 IP，若被透明代理捕获会回环。tailscaled 给自身 socket 打了
-  SO_MARK `0x80000`，Mihomo 在各捕获链头部对该 fwmark 直接放行。
+  SO_MARK `0x80000`，Box 在各捕获链头部对该 fwmark 直接放行。
 - **Android 路由修正（fix-rules，goto 影子）**：tailscaled 安装的
   ip rule 5210/5230/5250 会把自身流量送进 main/default 表，
   绕过 Android netd 的按网络路由（优先级 >=10000），可能导致
@@ -139,7 +139,7 @@ DERP 直连 IP 也可能被墙，结果是登录不上、`login-url` 也出不�
   tailscaled 存活时运行，`stop` / `restart` 同步清理 monitor，
   `stop` 同时删除 5200 规则（卸载经 stop，同样清理），
   `status` 可看 monitor 状态，动作记入
-  `/data/adb/mihomo/run/tailscaled.log`。手动 `fix-rules` 仍保留
+  `/data/adb/box/run/tailscaled.log`。手动 `fix-rules` 仍保留
   作兜底。
 - **MagicDNS 解析**：Android 没有 resolv.conf，所以
   `tailscale_accept_dns` 默认关闭。`*.ts.net` 解析改走核心 DNS：
@@ -164,8 +164,8 @@ Tailscale 独立于代理核心：核心停止、模块被禁用、manual 模式
 ## 彻底关闭 / 移除
 
 - 关闭：`tailscale_enable` 改回 `"false"` 并重启设备；
-  或立即执行 `/data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale stop`（重启后若开关仍为 true 会再启动）。
-- 移除设备身份：删除 `/data/adb/mihomo/tailscale-state/` 和
+  或立即执行 `/data/adb/modules/box_for_root/tailscale/box.tailscale stop`（重启后若开关仍为 true 会再启动）。
+- 移除设备身份：删除 `/data/adb/box/tailscale-state/` 和
   `tailscale.authkey`，并在 Tailscale 管理后台删除该设备。
 - 卸载模块会自动停掉 tailscaled 并删除全部状态（见上）。
 
@@ -182,17 +182,17 @@ Tailscale 以 BSD-3-Clause 许可分发，许可文本在 `tailscale/LICENSE`。
 ## 常见问题
 
 - **status 显示 NeedsLogin**：authkey 无效/过期，或浏览器登录未完成。
-  换新 key 写入 `tailscale.authkey` 后 `/data/adb/modules/mihomo_for_root/tailscale/mihomo.tailscale restart`；
+  换新 key 写入 `tailscale.authkey` 后 `/data/adb/modules/box_for_root/tailscale/box.tailscale restart`；
   或用 `login-url` 走浏览器登录，完成后 monitor 自动 fix-rules。
 - **能上线但 ping 不通其他设备 / 其他设备连不进来**：
   先看 `status` 里 monitor 是否运行、日志
-  `/data/adb/mihomo/run/tailscaled.log` 里是否有自动确保记录，
+  `/data/adb/box/run/tailscaled.log` 里是否有自动确保记录，
   `ip rule show` 应见 `5200: ... goto 10000`（5210 等共存
   正常；兜底可手动 `fix-rules`）；再确认 `tailscale_allow_incoming`
   不是 `false`、管理后台 ACL 允许、对方设备在线。
 - **网络切换（Wi-Fi/流量）后短暂不通**：5200 goto 规则若被
   冲掉，monitor 会在 60 秒内自动补回；长时间不恢复再看
-  `/data/adb/mihomo/run/tailscaled.log` 并手动 `fix-rules` 兜底。
+  `/data/adb/box/run/tailscaled.log` 并手动 `fix-rules` 兜底。
 - **非 arm64 设备**：只提供 arm64 二进制，Tailscale 不可用，
   不影响代理功能。
 - **验证 MCP 经 tailnet 可达**：手机上通常没有 curl，在另一台
