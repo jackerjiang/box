@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp31 - 02-01-2027
+- 恢复多内核（mcp27 状态）
+
+#### Changelog 1.2.8-mcp31 - 02-01-2027
 - 撤销只-mihomo（mcp28）与改名 Mihomo for Root（mcp29/mcp30）：代码恢复多内核 mcp27 状态（mihomo/sing-box/xray/v2fly/hysteria 均保留，模块 ID box_for_root、目录 /data/adb/box、仓库 jackerjiang/box），仅版本号 bump 以便已装 mcp28-mcp30 的设备收到更新
 
 #### Changelog 1.2.8-mcp27 - 29-12-2026
