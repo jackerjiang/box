@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp37 - 02-01-2027
+- 锁重入四层修复
+
+#### Changelog 1.2.8-mcp37 - 02-01-2027
 - 全局锁自锁再修（mcp36 真机仍慢：box.service start 持锁、子进程等释放，祖先判定未生效）：重入判据扩为四层——token 一致、持有者为祖先、同进程组（owner 新增记录 pgid/sid，等待者 pgid 相同即重入，覆盖 su/管理器整棵进程树）、嵌套调用点显式传 token（service/tool/backup/inotify/start.sh 全部嵌套调用加 BOX_LOCK_TOKEN= 前缀，env 穿透 setsid/双 fork 脱离父链）；等待循环每轮复查可重入（owner 文件未写完时首次判不了不再等满超时）；/proc stat 字段解析改逐字段剥离（弃 set -- 切分，mksh 兼容）；stale 判定修序（owner 未写完的 5 秒宽限在 pid 空判残留之前，防并发误抢刚建的锁）；MCP 侧每脚本独立进程组（Setpgid），并发写工具不因同组误重入
 
 #### Changelog 1.2.8-mcp36 - 02-01-2027
