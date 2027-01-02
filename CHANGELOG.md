@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp32 - 02-01-2027
+- 防断网门控+假成功修复
+
+#### Changelog 1.2.8-mcp32 - 02-01-2027
 - 防断网门控：box.iptables enable/renew 装捕获规则前硬检查核心 bin 存在可执行、pid 存活且 cmdline 匹配（防 pid 复用）、mihomo/sing-box controller 已监听（无 controller 的 xray/v2fly/hysteria 只查 bin/pid），带 10 秒重试等核心初始化；不满足中止装规则、清理已装捕获规则（redirect/tproxy 双栈，TUN bypass 链保留保 tailnet 豁免）、非零退出，避免核心没起来时 TPROXY 把流量导向死端口全机断网。disable 不门控，清理永远允许
 - 修假成功：box.tool reload 查 HTTP 状态码，非 2xx 报失败（此前只看 curl 退出码，401/500 也报重载成功）；geosub/geox/subs 的 upgeox 与 reload 失败退出码透传，不再被掩盖；box.iptables 自定义链规则下发失败计数汇总（前 5 条逐条打日志），enable 结束非零退出，不再报「创建完成」
 
