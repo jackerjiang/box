@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// controllerClient talks to the mihomo / sing-box Clash-compatible API,
+// controllerClient talks to the mihomo Clash-compatible API,
 // authenticating with the config/lockdown secret if present. The target
 // is re-derived on every call (resolve), so controller port/secret or
 // config-file changes take effect without restarting box-mcp.

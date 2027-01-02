@@ -86,7 +86,7 @@ func TestPermissionRestoreRejectsOtherDiffs(t *testing.T) {
 	smuggled := strings.Replace(current,
 		`mcp_allow_config_write="false"`, `mcp_allow_config_write="inherit"`, 1)
 	smuggled = strings.Replace(smuggled,
-		`bin_name="mihomo"`, `bin_name="sing-box"`, 1)
+		`bin_name="mihomo"`, `bin_name="other-core"`, 1)
 	for _, dry := range []bool{false, true} {
 		if _, err := srv.toolUpdateConfigFile(context.Background(), map[string]any{
 			"target": "settings", "content": smuggled, "dry_run": dry}); err == nil ||
@@ -147,7 +147,7 @@ func TestOnlyConfigWriteKeyDiff(t *testing.T) {
 		{base + "mcp_allow_config_write=\"false\"\n",
 			base + "mcp_allow_config_write='inherit' # restore\n", true},
 		{base, base + "mcp_allow_write=\"false\"\n", false},
-		{base, strings.Replace(base, "mihomo", "sing-box", 1), false},
+		{base, strings.Replace(base, "mihomo", "other-core", 1), false},
 		{base + "mcp_allow_config_write=\"false\"\n",
 			base + "mcp_allow_config_write=\"inherit\"; evil\n", false},
 		{base, base + "\n", false},

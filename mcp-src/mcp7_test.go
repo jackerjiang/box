@@ -234,11 +234,16 @@ func TestGetHealthPassWarnFail(t *testing.T) {
 
 func TestGetHealthSkipsAndCommandFailure(t *testing.T) {
 	srv, _ := setupTestServer(t, false)
-	// xray + tproxy + tailscale off: controller/tailscale/ip/tun skip.
-	settings := "bin_name=\"xray\"\nnetwork_mode=\"tproxy\"\nmcp_enable=\"true\"\ntailscale_enable=\"false\"\n"
+	// Non-mihomo bin_name + tproxy + tailscale off: controller fails
+	// explicitly (only mihomo), tailscale/ip/tun skip.
+	settings := "bin_name=\"other-core\"\nnetwork_mode=\"tproxy\"\nmcp_enable=\"true\"\ntailscale_enable=\"false\"\n"
 	mustWrite(t, srv.paths.settingsPath(), settings, 0o644)
 	_, st := healthStatuses(t, srv)
-	for _, name := range []string{"controller", "tailscale", "tailscale_monitor", "ip_rules", "tun_bypass"} {
+	if st["controller"].Status != "fail" ||
+		!strings.Contains(st["controller"].Detail, "只支持 mihomo") {
+		t.Fatalf("controller should fail on unsupported core: %+v", st["controller"])
+	}
+	for _, name := range []string{"tailscale", "tailscale_monitor", "ip_rules", "tun_bypass"} {
 		if st[name].Status != "skip" {
 			t.Fatalf("%s should skip: %+v", name, st[name])
 		}

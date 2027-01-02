@@ -20,7 +20,7 @@ fi
 box_dir="/data/adb/box"
 mkdir -p "${box_dir}/run" >/dev/null 2>&1 || true
 bin_name="mihomo"
-bin_list=("mihomo" "sing-box" "xray")
+bin_list=("mihomo")
 mcp_enable="true"
 mcp_allow_write="true"
 `

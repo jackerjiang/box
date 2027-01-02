@@ -319,7 +319,9 @@ function render() {
     (state.mcp_allow_config_write === "inherit" ? "配置写权限当前为 inherit，跟随运维写权限；拨动开关后将写入明确的开/关值。" : "");
   $("mcp-listen").textContent = state.mcp_listen || "-";
 
-  $("core-name").textContent = state.bin_name || "-";
+  $("core-name").textContent = state.bin_name
+    ? (state.bin_name === "mihomo" ? "mihomo" : state.bin_name + "（不支持，仅 mihomo）")
+    : "-";
   var cs = $("core-state");
   cs.textContent = state.core_running === "true" ? ("运行中 (pid " + (state.core_pid || "?") + ")") : "未运行";
   cs.className = "v " + (state.core_running === "true" ? "ok" : "bad");
@@ -491,8 +493,7 @@ function switchView(name) {
 function logFile() {
   if (currentLog === "mcp") return "/data/adb/box/run/mcp.log";
   if (currentLog === "tailscale") return "/data/adb/box/run/tailscaled.log";
-  var bin = /^[A-Za-z0-9._-]+$/.test(state.bin_name || "") ? state.bin_name : "mihomo";
-  return "/data/adb/box/run/" + bin + ".log";
+  return "/data/adb/box/run/mihomo.log";
 }
 var LOG_REDACT =
   "sed -E " +
@@ -608,7 +609,7 @@ function healthCmd() {
     'j=$("$M/tailscale/tailscale" --socket=/data/adb/box/run/tailscaled.sock status --json 2>/dev/null)',
     'echo "ts_backend=$(printf %s "$j" | tr \'\\n\' \' \' | awk -F\'"BackendState":\' \'{print $2}\' | sed -n \'s/^[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1)"',
     'for fam in 4 6; do if [ "$fam" = 6 ]; then out=$(ip -6 rule show 2>/dev/null); else out=$(ip rule show 2>/dev/null); fi; rc=$?; echo "ip${fam}_rc=$rc"; echo "ip${fam}_goto=$(printf %s "$out" | grep -c \'^5200:.*fwmark 0x80000/0xff0000 goto 10000\')"; echo "ip${fam}_shadowed=$(printf %s "$out" | grep -cE \'^(5210|5230|5250):\')"; done',
-    'bin=$(get bin_name); [ -n "$bin" ] || bin=mihomo',
+    'bin=mihomo',
     'for spec in "audit:mcp-audit.log" "mcp:mcp.log" "tailscaled:tailscaled.log" "core:$bin.log"; do n=${spec%%:*}; f=${spec#*:}; if [ -f "/data/adb/box/run/$f" ]; then echo "log_${n}_size=$(wc -c < "/data/adb/box/run/$f" | tr -d \' \')"; echo "log_${n}_name=$f"; else echo "log_${n}_size=-1"; echo "log_${n}_name=$f"; fi; done'
   ].join("\n");
 }
@@ -623,8 +624,8 @@ function healthChecks(f) {
   var bin = f.bin_name || "mihomo";
   add("核心进程", f.core_pid ? "pass" : "fail",
       f.core_pid ? bin + " 运行中 (pid " + f.core_pid + ")" : bin + " 未运行");
-  if (bin !== "mihomo" && bin !== "sing-box") {
-    add("Controller", "skip", bin + " 无 clash controller");
+  if (bin !== "mihomo") {
+    add("Controller", "skip", "bin_name=" + bin + " 不支持，仅 mihomo");
   } else if (!controllerPort()) {
     add("Controller", "skip", "未注入面板地址，无法判断端口");
   } else {

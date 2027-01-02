@@ -146,16 +146,17 @@ func TestRedactSettingsAndJSON(t *testing.T) {
 		t.Fatalf("settings round trip failed: %v\n%s", err, restored)
 	}
 
-	sing := `{"experimental":{"clash_api":{"external_controller":"127.0.0.1:9090","secret":"singsecret1"}},` +
-		`"outbounds":[{"type":"vless","uuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","password":"jsonpass1"}]}`
-	redacted, mapping = redactConfig(sing, "core")
-	for _, leak := range []string{"singsecret1", "aaaaaaaa-bbbb", "jsonpass1"} {
+	// JSON-form mihomo config: secret/uuid/password keys redact too.
+	jsonCfg := `{"external-controller":"127.0.0.1:9090","secret":"jsonsecret1",` +
+		`"proxies":[{"type":"vless","uuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","password":"jsonpass1"}]}`
+	redacted, mapping = redactConfig(jsonCfg, "core")
+	for _, leak := range []string{"jsonsecret1", "aaaaaaaa-bbbb", "jsonpass1"} {
 		if strings.Contains(redacted, leak) {
 			t.Fatalf("JSON redaction leaked %q:\n%s", leak, redacted)
 		}
 	}
 	restored, _, err = restorePlaceholders(redacted, mapping)
-	if err != nil || restored != sing {
+	if err != nil || restored != jsonCfg {
 		t.Fatalf("JSON round trip failed: %v\n%s", err, restored)
 	}
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -17,12 +16,10 @@ import (
 // payload=<provider name>, and logic rules as type=AND|OR|NOT with
 // payload=((TYPE,payload),(TYPE,payload)) (nested logic appears as
 // (AND,((...),(...)))). RULE-SET contents are not in the API, so we
-// resolve the provider from the core config (mihomo rule-providers /
-// sing-box route.rule_set) and evaluate its local cache file:
-// behavior classical|domain|ipcidr, format yaml|text|mrs (mihomo
-// binary, domain/ipcidr only, see mrs.go). sing-box binary .srs is
-// reported unevaluable, never guessed. Provider paths must stay
-// under the box directory.
+// resolve the provider from the mihomo config (rule-providers) and
+// evaluate its local cache file: behavior classical|domain|ipcidr,
+// format yaml|text|mrs (mihomo binary, domain/ipcidr only, see
+// mrs.go). Provider paths must stay under the box directory.
 
 const (
 	ruleSetMaxFileBytes = 8 << 20
@@ -32,9 +29,9 @@ const (
 
 type ruleProviderDef struct {
 	name     string
-	typ      string // http|file|inline (mihomo) / remote|local (sing-box)
-	behavior string // classical|domain|ipcidr (sing-box source: classical)
-	format   string // yaml|text|mrs|binary|source
+	typ      string // http|file|inline
+	behavior string // classical|domain|ipcidr
+	format   string // yaml|text|mrs
 	path     string
 	inline   []string
 }
@@ -47,19 +44,18 @@ type cachedRuleSet struct {
 
 type ruleSetResolver struct {
 	srv        *Server
-	bin        string
 	configPath string
 	providers  map[string]*ruleProviderDef
 	loadErr    string
 	deadline   time.Time
 }
 
+// newRuleSetResolver is only reached after requireMihomoCore, so
+// bin_name is mihomo and the config parsed is the mihomo config.
 func (s *Server) newRuleSetResolver(st *Settings) *ruleSetResolver {
-	bin := st.get("bin_name", "mihomo")
 	r := &ruleSetResolver{
 		srv:        s,
-		bin:        bin,
-		configPath: resolveCoreConfigPath(s.paths, st, bin),
+		configPath: resolveCoreConfigPath(s.paths, st),
 		providers:  map[string]*ruleProviderDef{},
 		deadline:   time.Now().Add(5 * time.Second),
 	}
@@ -72,11 +68,7 @@ func (s *Server) newRuleSetResolver(st *Settings) *ruleSetResolver {
 		r.loadErr = "核心配置超过 4MiB, 跳过 rule-provider 解析"
 		return r
 	}
-	if bin == "sing-box" {
-		r.parseSingboxProviders(string(data))
-	} else {
-		r.parseMihomoProviders(string(data))
-	}
+	r.parseMihomoProviders(string(data))
 	return r
 }
 
@@ -144,38 +136,6 @@ func (r *ruleSetResolver) parseMihomoProviders(content string) {
 	}
 }
 
-// parseSingboxProviders extracts route.rule_set definitions. Only
-// local source-format sets can be evaluated; remote/binary (.srs)
-// sets live in sing-box's cache database and stay unevaluable.
-func (r *ruleSetResolver) parseSingboxProviders(content string) {
-	var cfg struct {
-		Route *struct {
-			RuleSet []struct {
-				Type   string `json:"type"`
-				Tag    string `json:"tag"`
-				Format string `json:"format"`
-				Path   string `json:"path"`
-			} `json:"rule_set"`
-		} `json:"route"`
-	}
-	if err := json.Unmarshal([]byte(content), &cfg); err != nil || cfg.Route == nil {
-		if err != nil {
-			r.loadErr = "sing-box 配置 JSON 无法解析: " + err.Error()
-		}
-		return
-	}
-	for _, rs := range cfg.Route.RuleSet {
-		if rs.Tag == "" {
-			continue
-		}
-		r.providers[rs.Tag] = &ruleProviderDef{
-			name: rs.Tag, typ: strings.ToLower(rs.Type),
-			behavior: "classical", format: strings.ToLower(rs.Format),
-			path: rs.Path,
-		}
-	}
-}
-
 // resolveProviderPath maps a provider path to an absolute path that
 // must stay inside the box directory (symlinks resolved when the
 // file exists).
@@ -187,9 +147,9 @@ func (r *ruleSetResolver) resolveProviderPath(def *ruleProviderDef) (string, err
 	}
 	if !filepath.IsAbs(p) {
 		// Relative to the config directory, which is also the
-		// core home dir (box.service starts mihomo -d / sing-box
-		// -D ${box_dir}/${bin_name}); device-verified cache files
-		// land at ./rules/*.mrs under it.
+		// core home dir (box.service starts mihomo -d
+		// ${box_dir}/mihomo); device-verified cache files land at
+		// ./rules/*.mrs under it.
 		p = filepath.Join(filepath.Dir(r.configPath), p)
 	}
 	p = filepath.Clean(p)
@@ -241,9 +201,7 @@ func (r *ruleSetResolver) loadEntries(def *ruleProviderDef) ([]string, error) {
 		return nil, fmt.Errorf("读取 provider 文件失败: %w", err)
 	}
 	var entries []string
-	if r.bin == "sing-box" {
-		entries, err = parseSingboxSourceRuleSet(data)
-	} else if def.format == "mrs" {
+	if def.format == "mrs" {
 		entries, err = parseMrsEntries(data, def.behavior)
 	} else {
 		entries, err = parseRuleSetEntries(string(data), def.format)
@@ -319,60 +277,6 @@ func parseRuleSetEntries(content, format string) ([]string, error) {
 	}
 }
 
-// parseSingboxSourceRuleSet converts a sing-box source rule-set JSON
-// ({version, rules:[{domain:[], domain_suffix:[], ip_cidr:[], ...}]})
-// into classical entries.
-func parseSingboxSourceRuleSet(data []byte) ([]string, error) {
-	var doc struct {
-		Rules []map[string]json.RawMessage `json:"rules"`
-	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("sing-box source rule-set JSON 无法解析: %w", err)
-	}
-	fieldTypes := map[string]string{
-		"domain": "DOMAIN", "domain_suffix": "DOMAIN-SUFFIX",
-		"domain_keyword": "DOMAIN-KEYWORD", "domain_regex": "DOMAIN-REGEX",
-		"ip_cidr": "IP-CIDR", "source_ip_cidr": "SRC-IP-CIDR",
-		"process_name": "PROCESS-NAME", "process_path": "PROCESS-PATH",
-	}
-	var entries []string
-	for _, rule := range doc.Rules {
-		for field, typ := range fieldTypes {
-			raw, ok := rule[field]
-			if !ok {
-				continue
-			}
-			var list []string
-			if err := json.Unmarshal(raw, &list); err != nil {
-				var single string
-				if err := json.Unmarshal(raw, &single); err == nil && single != "" {
-					list = []string{single}
-				}
-			}
-			for _, v := range list {
-				entries = append(entries, typ+","+v)
-			}
-		}
-		for _, field := range []string{"port", "source_port"} {
-			raw, ok := rule[field]
-			if !ok {
-				continue
-			}
-			typ := "DST-PORT"
-			if field == "source_port" {
-				typ = "SRC-PORT"
-			}
-			var list []int
-			if err := json.Unmarshal(raw, &list); err == nil {
-				for _, p := range list {
-					entries = append(entries, fmt.Sprintf("%s,%d", typ, p))
-				}
-			}
-		}
-	}
-	return entries, nil
-}
-
 // evalRuleSet evaluates RULE-SET,<name> against the local provider.
 func (r *ruleSetResolver) evalRuleSet(name string, in matchInput, depth int) (string, string) {
 	if r == nil {
@@ -383,13 +287,7 @@ func (r *ruleSetResolver) evalRuleSet(name string, in matchInput, depth int) (st
 	}
 	def, ok := r.providers[name]
 	if !ok {
-		return "unevaluable", fmt.Sprintf("RULE-SET %s 未在核心配置的 rule-providers/route.rule_set 中找到", name)
-	}
-	if def.format == "binary" {
-		return "unevaluable", fmt.Sprintf("RULE-SET %s format=%s 为二进制规则集, 本地无法求值", name, def.format)
-	}
-	if r.bin == "sing-box" && def.typ != "local" {
-		return "unevaluable", fmt.Sprintf("RULE-SET %s 为 sing-box %s rule_set, 内容在核心缓存库中, 本地无法求值", name, def.typ)
+		return "unevaluable", fmt.Sprintf("RULE-SET %s 未在核心配置的 rule-providers 中找到", name)
 	}
 	entries, err := r.loadEntries(def)
 	if err != nil {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -21,9 +20,6 @@ func (s *Server) defaultRunner(ctx context.Context, path string, args ...string)
 	cmd.Env = []string{
 		"PATH=/data/adb/magisk:/data/adb/ksu/bin:/data/adb/ap/bin:/system/bin:/usr/bin:/bin",
 		"HOME=" + s.paths.BoxDir,
-		// So xray/v2fly config validation finds geo assets.
-		"XRAY_LOCATION_ASSET=" + filepath.Join(s.paths.BoxDir, "xray"),
-		"V2RAY_LOCATION_ASSET=" + filepath.Join(s.paths.BoxDir, "v2fly"),
 	}
 	out, err := cmd.CombinedOutput()
 	text := truncateOutput(string(out), 64<<10)

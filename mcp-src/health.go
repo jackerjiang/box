@@ -66,8 +66,8 @@ func (s *Server) toolGetHealth(ctx context.Context, _ map[string]any) (any, erro
 	})
 
 	add("controller", func() (string, string) {
-		if bin != "mihomo" && bin != "sing-box" {
-			return "skip", fmt.Sprintf("内核 %s 无 clash controller, 跳过", bin)
+		if bin != "mihomo" {
+			return "fail", unsupportedCoreError(bin).Error()
 		}
 		// Reuses the regular controller client: per-call derivation,
 		// no environment proxy, WithoutCancel, loopback-first.

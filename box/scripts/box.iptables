@@ -30,6 +30,14 @@ fake_ip_range=""
 fake_ip6_range=""
 stack="${stack:-gvisor}"
 
+# Only mihomo is supported. Never silently rewrite the user's
+# bin_name: enable/renew fail loudly; disable still cleans rules.
+require_mihomo_bin() {
+  [ "${bin_name}" = "mihomo" ] && return 0
+  log Error "bin_name=\"${bin_name}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，请将 settings.ini 的 bin_name 改回 \"mihomo\" 后再启动（未自动修改配置）。"
+  return 1
+}
+
 # Android 版本号，例如 7.1.1
 buildVersion=$(getprop ro.build.version.release)
 minBuildVersion="11"
@@ -592,12 +600,11 @@ trim_value() {
 }
 
 # TUN device resolution (mcp25): parse the core config's own TUN
-# section/inbound instead of the first device/interface_name anywhere
-# in the file. With auto_modify_config=false nothing rewrites the
-# core config, so a wrong guess here (the old mihomo parser took any
-# "device:" line and defaulted to meta; the sing-box parser required
-# exactly '"interface_name": "') made route replace target a device
-# that does not exist while the real TUN interface sat unused.
+# section instead of the first device line anywhere in the file.
+# With auto_modify_config=false nothing rewrites the core config, so
+# a wrong guess here (the old parser took any "device:" line and
+# defaulted to meta) made route replace target a device that does
+# not exist while the real TUN interface sat unused.
 tun_device_configured=""
 tun_enable_configured=""
 tun_device_source=""
@@ -674,114 +681,6 @@ parse_mihomo_tun_value() {
   ' "${file}" 2>/dev/null
 }
 
-parse_sing_tun_value() {
-  local key="$1"
-  local file="$2"
-  local yq_bin="" value=""
-  [ -f "${file}" ] || return 1
-  case "${key}" in
-    interface_name|stack|__present) ;;
-    *) return 1 ;;
-  esac
-  if [ -x "${box_dir}/bin/yq" ]; then
-    yq_bin="${box_dir}/bin/yq"
-  elif command -v yq >/dev/null 2>&1; then
-    yq_bin="yq"
-  fi
-  if [ -n "${yq_bin}" ]; then
-    if [ "${key}" = "__present" ]; then
-      value="$("${yq_bin}" eval '(.inbounds[]? | select(.type == "tun") | "true")' "${file}" 2>/dev/null | head -n 1)"
-    else
-      value="$("${yq_bin}" eval "(.inbounds[]? | select(.type == \"tun\") | .${key} // \"\")" "${file}" 2>/dev/null | head -n 1)"
-    fi
-    if [ -n "${value}" ] && [ "${value}" != "null" ]; then
-      printf '%s\n' "${value}"
-      return 0
-    fi
-  fi
-  # Fallback scanner for JSON/JSONC without yq: walk the inbounds
-  # array object by object (any spacing, minified included, comments
-  # skipped) and only read keys from the object whose type is tun.
-  busybox awk -v key="${key}" '
-    function extract(s, k,   pat) {
-      pat = "\"" k "\"[ \t]*:[ \t]*\"[^\"]*\""
-      if (match(s, pat)) {
-        s = substr(s, RSTART, RLENGTH)
-        sub(/^[^:]*:[ \t]*"/, "", s)
-        sub(/"$/, "", s)
-        return s
-      }
-      return ""
-    }
-    function evaluate(buf,   v) {
-      if (buf ~ /"type"[ \t]*:[ \t]*"tun"/) {
-        if (key == "__present") { print "true"; found = 1; exit }
-        v = extract(buf, key)
-        if (v != "") { print v; found = 1; exit }
-      }
-    }
-    { text = text $0 "\n" }
-    END {
-      phase = 0; depth = 0; in_str = 0; esc = 0; str = ""
-      pending = 0; found = 0; comment = 0
-      n = length(text)
-      for (i = 1; i <= n; i++) {
-        c = substr(text, i, 1)
-        nxt = (i < n) ? substr(text, i + 1, 1) : ""
-        if (comment == 1) {
-          if (c == "\n") comment = 0
-          continue
-        }
-        if (comment == 2) {
-          if (c == "*" && nxt == "/") { comment = 0; i++ }
-          continue
-        }
-        if (in_str) {
-          if (esc) { str = str c; esc = 0; continue }
-          if (c == "\\") { str = str c; esc = 1; continue }
-          if (c == "\"") {
-            in_str = 0
-            if (phase == 0) {
-              if (str == "inbounds") pending = 1
-              else if (pending) pending = 0
-            } else if (depth > 0) {
-              stack[depth] = stack[depth] "\"" str "\""
-            }
-            str = ""
-            continue
-          }
-          str = str c
-          continue
-        }
-        if (c == "/" && nxt == "/") { comment = 1; i++; continue }
-        if (c == "/" && nxt == "*") { comment = 2; i++; continue }
-        if (c == "\"") { in_str = 1; str = ""; continue }
-        if (phase == 0) {
-          if (pending && c == "[") phase = 1
-          else if (pending && c != ":" && c != " " && c != "\t" && c != "\n" && c != "\r") pending = 0
-          continue
-        }
-        if (c == "{") {
-          depth++
-          stack[depth] = "{"
-        } else if (c == "}") {
-          if (depth == 1) evaluate(stack[depth] "}")
-          if (depth > 0) {
-            delete stack[depth]
-            depth--
-            if (depth > 0) stack[depth] = stack[depth] "{}"
-          }
-        } else if (c == "]" && depth == 0) {
-          exit
-        } else if (depth > 0) {
-          stack[depth] = stack[depth] c
-        }
-      }
-      if (!found) exit 1
-    }
-  ' "${file}" 2>/dev/null
-}
-
 list_link_interfaces() {
   local list=""
   list="$(ip -o link show 2>/dev/null | busybox awk -F': ' '{ name = $2; sub(/@.*/, "", name); if (name != "") printf "%s%s", sep, name; sep = " " } END { if (sep != "") print "" }')"
@@ -796,12 +695,7 @@ list_link_interfaces() {
 
 common_tun_candidates_present() {
   local interfaces=" $1 "
-  local candidates="" candidate present=""
-  case "${bin_name}" in
-    mihomo) candidates="meta Meta tun0 utun clash mihomo" ;;
-    sing-box) candidates="sing tun0 utun sing-box" ;;
-    *) candidates="tun0 utun meta Meta sing" ;;
-  esac
+  local candidates="meta Meta tun0 utun clash mihomo" candidate present=""
   for candidate in ${candidates}; do
     # tailscale0 is our own tailnet device, never the core TUN.
     [ "${candidate}" = "tailscale0" ] && continue
@@ -827,32 +721,18 @@ probe_common_tun_device() {
 }
 
 resolve_tun_device() {
-  local configured="" enable="" stack_configured="" present=""
+  local configured="" enable="" stack_configured=""
   local interfaces="" probed="" enable_norm=""
-  case "${bin_name}" in
-    mihomo)
-      configured="$(parse_mihomo_tun_value device "${mihomo_config}")"
-      enable="$(parse_mihomo_tun_value enable "${mihomo_config}")"
-      stack_configured="$(parse_mihomo_tun_value stack "${mihomo_config}")"
-      ;;
-    sing-box)
-      configured="$(parse_sing_tun_value interface_name "${sing_config}")"
-      present="$(parse_sing_tun_value __present "${sing_config}")"
-      [ "${present}" = "true" ] && enable="true"
-      stack_configured="$(parse_sing_tun_value stack "${sing_config}")"
-      ;;
-  esac
+  configured="$(parse_mihomo_tun_value device "${mihomo_config}")"
+  enable="$(parse_mihomo_tun_value enable "${mihomo_config}")"
+  stack_configured="$(parse_mihomo_tun_value stack "${mihomo_config}")"
   [ -n "${stack_configured}" ] && stack="${stack_configured}"
   tun_device_configured="${configured}"
   tun_enable_configured="${enable}"
   enable_norm="$(printf '%s' "${enable}" | busybox tr '[:upper:]' '[:lower:]')"
 
-  if [ "${auto_modify_config:-true}" != "true" ]; then
-    if [ "${bin_name}" = "mihomo" ] && [ "${enable_norm}" != "true" ]; then
-      log Warning "auto_modify_config=false 且 mihomo 配置 tun.enable=${enable:-未设置}(非 true): prepare 不会改配置, 核心不会创建 TUN 设备。请手动在 ${mihomo_config} 的 tun 段设置 enable: true 并确认 device 名称, 否则 TUN 导流路由无设备可用。"
-    elif [ "${bin_name}" = "sing-box" ] && [ "${present}" != "true" ]; then
-      log Warning "auto_modify_config=false 且 sing-box 配置无 type=tun 入站: prepare 不会改配置, 核心不会创建 TUN 设备。请手动在 ${sing_config} 添加 tun 入站并确认 interface_name, 否则 TUN 导流路由无设备可用。"
-    fi
+  if [ "${auto_modify_config:-true}" != "true" ] && [ "${enable_norm}" != "true" ]; then
+    log Warning "auto_modify_config=false 且 mihomo 配置 tun.enable=${enable:-未设置}(非 true): prepare 不会改配置, 核心不会创建 TUN 设备。请手动在 ${mihomo_config} 的 tun 段设置 enable: true 并确认 device 名称, 否则 TUN 导流路由无设备可用。"
   fi
 
   if [ -n "${configured}" ]; then
@@ -866,10 +746,7 @@ resolve_tun_device() {
       tun_device_source="probe"
       log Info "TUN 设备名未从核心配置解析到, 从现有接口探测到唯一常见 TUN 接口: ${probed}(实际接口: ${interfaces:-无法获取})。"
     else
-      case "${bin_name}" in
-        sing-box) tun_device="tun0" ;;
-        *) tun_device="meta" ;;
-      esac
+      tun_device="meta"
       tun_device_source="default"
     fi
   fi
@@ -1538,7 +1415,7 @@ cleanup_legacy_mihomo_dns_chains() {
 
 setup_fake_ip_icmp_rules() {
   [ "${iptables}" = "$IPV" ] || return 0
-  [[ "${bin_name}" == @(mihomo|sing-box) ]] || return 0
+  [ "${bin_name}" = "mihomo" ] || return 0
   [ -n "${fake_ip_range}" ] || return 0
   ensure_rule_insert nat OUTPUT -d "${fake_ip_range}" -p icmp -j DNAT --to-destination 127.0.0.1
   ensure_rule_insert nat PREROUTING -d "${fake_ip_range}" -p icmp -j DNAT --to-destination 127.0.0.1
@@ -2252,56 +2129,20 @@ case "${bin_name}" in
       [ -n "${_stack}" ] && stack="${_stack}"
     fi
     ;;
-  "sing-box")
-    if [[ "${network_mode}" == @(mixed|tun) ]]; then
-      tun_device="$(parse_sing_tun_value interface_name "${sing_config}")"
-      if [ -z "$tun_device" ]; then
-        tun_device="tun0"
-      fi
-      _stack="$(parse_sing_tun_value stack "${sing_config}")"
-      [ -n "${_stack}" ] && stack="${_stack}"
-    fi
-    fake_ip_range=$(busybox awk -F'"' '/inet4_range/ {print $4}' "${sing_config}")
-    fake_ip6_range=$(busybox awk -F'"' '/inet6_range/ {print $4}' "${sing_config}")
-    ;;
-  "hysteria")
-    case "${network_mode}" in
-      redirect|tproxy|enhance)
-        # 支持的模式，无需操作
-        true
-        ;;
-      *)
-        log Warning "$bin_name 不支持网络模式: $network_mode，已切换到 TPROXY"
-        sed -i 's/\(network_mode=\)\"[^\"]*\"/\1"tproxy"/g' ${settings}
-        ;;
-    esac
-    ;;
-  "xray" | "v2fly")
-    if [[ "${network_mode}" != "tproxy" ]]; then
-      log Warning "$bin_name 不支持网络模式: $network_mode，已切换到 TPROXY"
-      sed -i 's/\(network_mode=\)\"[^\"]*\"/\1"tproxy"/g' ${settings}
-    fi
-    ;;
   *)
-    log Error "<${bin_name}> 未知内核。"
-    exit 1
+    if [ "$1" = "disable" ]; then
+      # Still clean up rules installed by a removed core; runtime
+      # snapshot (loaded below) restores fake-ip ranges etc.
+      log Warning "bin_name=\"${bin_name}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，disable 仅清理 iptables 规则；请将 settings.ini 的 bin_name 改回 \"mihomo\" 后再启动（未自动修改配置）。"
+    else
+      require_mihomo_bin
+      exit 1
+    fi
     ;;
 esac
 
 box_etc() {
-  case "${bin_name}" in
-    mihomo)
-      log Debug "enhanced-mode: $mihomo_enhanced_mode, fake-ip 段: $fake_ip_range, fake-ip6 段: ${fake_ip6_range:-none}, DNS 端口: $mihomo_dns_port, 模式: $mihomo_mode"
-      ;;
-    sing-box)
-      if [ -n "${fake_ip_range}" ] && [ "${bin_name}" = "sing-box" ]; then
-        log Debug "fake-ip 段: ${fake_ip_range}, ${fake_ip6_range}"
-      fi
-      ;;
-    *) 
-      true 
-      ;;
-  esac
+  log Debug "enhanced-mode: $mihomo_enhanced_mode, fake-ip 段: $fake_ip_range, fake-ip6 段: ${fake_ip6_range:-none}, DNS 端口: $mihomo_dns_port, 模式: $mihomo_mode"
   if [[ "${network_mode}" == @(mixed|tun) ]]; then
     log Info "TUN 设备: ($tun_device), 协议栈: ${stack}"
   fi
@@ -2862,7 +2703,7 @@ wait_tun_ready() {
   done
   interfaces="$(list_link_interfaces)"
   candidates="$(common_tun_candidates_present "${interfaces}")"
-  log Warning "未在 ${timeout} 秒内检测到 TUN 设备: 期望设备=${tun_device} 来源=${tun_device_source} 配置device=${tun_device_configured:-未解析到} tun.enable=${tun_enable_configured:-未设置} auto_modify_config=${auto_modify_config:-true} 实际接口列表: ${interfaces:-无法获取} 常见TUN候选: ${candidates:-无}。继续下发规则(bypass 链仍安装, 导流路由可能因设备不存在失败); 若实际设备名不同, 请改核心配置 tun.device/interface_name 与实际一致, auto_modify_config=false 时还需手动确认 tun.enable=true。"
+  log Warning "未在 ${timeout} 秒内检测到 TUN 设备: 期望设备=${tun_device} 来源=${tun_device_source} 配置device=${tun_device_configured:-未解析到} tun.enable=${tun_enable_configured:-未设置} auto_modify_config=${auto_modify_config:-true} 实际接口列表: ${interfaces:-无法获取} 常见TUN候选: ${candidates:-无}。继续下发规则(bypass 链仍安装, 导流路由可能因设备不存在失败); 若实际设备名不同, 请改核心配置 tun.device 与实际一致, auto_modify_config=false 时还需手动确认 tun.enable=true。"
   return 0
 }
 

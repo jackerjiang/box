@@ -35,6 +35,11 @@ start_service() {
     log Info "开机自启已禁用，跳过启动核心服务。"
     return 0
   fi
+
+  if [ "${bin_name:-}" != "mihomo" ]; then
+    log Error "bin_name=\"${bin_name:-}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，请将 settings.ini 的 bin_name 改回 \"mihomo\" 后再启动（未自动修改配置）。"
+    return 1
+  fi
   
   if [ ! -f "${moddir}/disable" ]; then
     "${scripts_dir}/box.service" start > "/dev/null" 2>&1
@@ -42,13 +47,7 @@ start_service() {
 }
 
 enable_iptables() {
-  PIDS=("mihomo" "xray" "sing-box" "v2fly")
-  PID=""
-  i=0
-  while [ -z "$PID" ] && [ "$i" -lt "${#PIDS[@]}" ]; do
-    PID=$($busybox pidof "${PIDS[$i]}")
-    i=$((i+1))
-  done
+  PID=$($busybox pidof "mihomo")
 
   if [ -n "$PID" ]; then
     "${scripts_dir}/box.iptables" enable > "/dev/null" 2>&1

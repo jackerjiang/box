@@ -67,8 +67,11 @@ func argBool(args map[string]any, key string, def bool) bool {
 }
 
 // resolveConfigTarget maps target ("core"|"settings") to a file path.
-// The core path follows settings.ini (bin_name + *_config keys), the
-// same resolution the controller derivation uses.
+// The core path is the mihomo config from settings.ini
+// (mihomo_config/name_mihomo_config), the same resolution the
+// controller derivation uses. A non-mihomo bin_name refuses the core
+// target explicitly (only mihomo is supported); the settings target
+// stays available so bin_name can be corrected.
 func (s *Server) resolveConfigTarget(target string) (path, bin string, err error) {
 	switch target {
 	case "", "core":
@@ -77,10 +80,10 @@ func (s *Server) resolveConfigTarget(target string) (path, bin string, err error
 			return "", "", fmt.Errorf("read settings.ini: %w", err)
 		}
 		bin = st.get("bin_name", "mihomo")
-		if bin != filepath.Base(bin) || strings.Contains(bin, "..") {
-			return "", "", fmt.Errorf("invalid bin_name in settings.ini")
+		if err := requireMihomoBin(bin); err != nil {
+			return "", "", err
 		}
-		path = resolveCoreConfigPath(s.paths, st, bin)
+		path = resolveCoreConfigPath(s.paths, st)
 		// The config must live under the box directory; a settings.ini
 		// pointing elsewhere is not something MCP should read/write.
 		if rel, rerr := filepath.Rel(s.paths.BoxDir, path); rerr != nil ||
@@ -132,7 +135,7 @@ var (
 	urlKVRe = regexp.MustCompile(`(?i)(?:^|[\s{,\-])"?(?:url|uri)"?\s*[:=]\s*(?:"(https?://[^"]*)"|'(https?://[^']*)'|(https?://[^\s,\]}#]+))`)
 	// Any URL with userinfo or a query string.
 	urlRe = regexp.MustCompile(`https?://[^\s"'\)\]}]+`)
-	// Bare UUIDs (proxy node ids, xray client ids).
+	// Bare UUIDs (proxy node ids).
 	uuidRe = regexp.MustCompile(`\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b`)
 	// Well-known token formats and bearer credentials.
 	knownTokenRe = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|tskey-[a-z]+-[A-Za-z0-9\-]+)\b`)
@@ -430,6 +433,15 @@ func (s *Server) toolUpdateConfigFile(ctx context.Context, args map[string]any) 
 		}
 		permissionRestore = true
 	}
+	// reload=true restarts the core: only mihomo may be (re)started.
+	// A settings write that leaves bin_name non-mihomo is refused with
+	// reload (retry without reload, or fix bin_name in the same write);
+	// dry_run never restarts, so it stays a pure preview.
+	if target == "settings" && opts.reload && !opts.dryRun {
+		if err := requireMihomoBin(parseSettings(content).get("bin_name", "mihomo")); err != nil {
+			return nil, fmt.Errorf("%w; reload=true 会重启核心, 未写入 (可去掉 reload 重试)", err)
+		}
+	}
 	result, err := s.writeConfigFileOpts(ctx, target, path, bin, []byte(content), opts)
 	if result != nil {
 		result["placeholders_restored"] = restoredCount
@@ -551,6 +563,11 @@ func (s *Server) toolRestoreConfigBackup(ctx context.Context, args map[string]an
 	if len(data) > configMaxBytes {
 		return nil, fmt.Errorf("备份 %s 大小 %d 超过上限 %d, 拒绝恢复", name, len(data), configMaxBytes)
 	}
+	if target == "settings" && reload {
+		if err := requireMihomoBin(parseSettings(string(data)).get("bin_name", "mihomo")); err != nil {
+			return nil, fmt.Errorf("%w; reload=true 会重启核心, 未恢复 (可去掉 reload 重试)", err)
+		}
+	}
 	path, bin, err := s.resolveConfigTarget(target)
 	if err != nil {
 		return nil, err
@@ -575,24 +592,15 @@ func (s *Server) validateConfigContent(ctx context.Context, target, bin, tmpPath
 	if strings.HasSuffix(strings.ToLower(tmpPath), ".json") && !json.Valid(content) {
 		return "", "", fmt.Errorf("配置不是合法 JSON, 拒绝写入")
 	}
-	binPath := s.coreBinPath(bin)
+	if err := requireMihomoBin(bin); err != nil {
+		return "", "", err
+	}
+	binPath := s.coreBinPath()
 	if binPath == "" {
-		return "skipped", fmt.Sprintf("未找到内核二进制 %s, 跳过内核校验", bin), nil
+		return "skipped", "未找到内核二进制 mihomo, 跳过内核校验", nil
 	}
 	configDir := filepath.Dir(tmpPath)
-	var argv []string
-	switch bin {
-	case "mihomo":
-		argv = []string{"-t", "-d", configDir, "-f", tmpPath}
-	case "sing-box":
-		argv = []string{"check", "-c", tmpPath, "-D", configDir}
-	case "xray":
-		argv = []string{"run", "-test", "-config", tmpPath}
-	case "v2fly":
-		argv = []string{"test", "-c", tmpPath}
-	default: // hysteria has no validate-only mode; unknown cores too
-		return "skipped", fmt.Sprintf("内核 %s 无只校验模式, 跳过内核校验", bin), nil
-	}
+	argv := []string{"-t", "-d", configDir, "-f", tmpPath}
 	// Run the validator directly (not runFixed): its output may echo
 	// config lines containing restored secrets, and placeholder
 	// originals must be scrubbed before generic redaction patterns
@@ -615,7 +623,7 @@ func (s *Server) validateConfigContent(ctx context.Context, target, bin, tmpPath
 	return "passed", "", nil
 }
 
-func (s *Server) coreBinPath(bin string) string {
+func (s *Server) coreBinPath() string {
 	if st, err := s.settings(); err == nil {
 		if raw := st.Raw["bin_path"]; raw != "" {
 			if expanded := expandSettingsValue(raw, st, s.paths.BoxDir); expanded != "" &&
@@ -629,7 +637,7 @@ func (s *Server) coreBinPath(bin string) string {
 			}
 		}
 	}
-	candidate := filepath.Join(s.paths.BoxDir, "bin", bin)
+	candidate := filepath.Join(s.paths.BoxDir, "bin", "mihomo")
 	if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
 		return candidate
 	}
@@ -996,7 +1004,8 @@ func (s *Server) auditConfigWrite(target, path, oldSHA, newSHA string, size int,
 // --- reload health check ---
 
 // controllerHealth is the pre/post-write controller state. applicable
-// is false for cores without a clash controller (xray/v2fly/hysteria).
+// is false when bin_name is not mihomo (only mihomo is supported; a
+// settings write correcting bin_name is judged by process liveness).
 type controllerHealth struct {
 	applicable bool
 	ok         bool
@@ -1031,8 +1040,8 @@ func (s *Server) controllerHealthFor(ctx context.Context, target, bin string) co
 			effectiveBin = st.get("bin_name", "mihomo")
 		}
 	}
-	if effectiveBin != "mihomo" && effectiveBin != "sing-box" {
-		return controllerHealth{applicable: false, detail: effectiveBin + " 无 clash controller, 仅检查进程存活"}
+	if effectiveBin != "mihomo" {
+		return controllerHealth{applicable: false, detail: unsupportedCoreError(effectiveBin).Error() + "; 仅检查进程存活"}
 	}
 	ok, detail := s.controllerHealthCheck(ctx)
 	return controllerHealth{applicable: true, ok: ok, detail: detail}

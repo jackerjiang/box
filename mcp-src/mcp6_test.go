@@ -367,9 +367,8 @@ func TestClearDNSCacheAndReloadConfig(t *testing.T) {
 }
 
 func TestClearDNSCachePartialFailureAndUnsupported(t *testing.T) {
-	// sing-box with old clash API: dns flush 404, fakeip ok.
+	// dns flush 404, fakeip ok: partial failure reported per cache.
 	srv, _, _ := cacheReloadServer(t, true, http.StatusNotFound)
-	setBinName(t, srv, "sing-box")
 	res, err := srv.toolClearDNSCache(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -385,21 +384,15 @@ func TestClearDNSCachePartialFailureAndUnsupported(t *testing.T) {
 		t.Fatalf("per-cache results: %v", caches)
 	}
 
-	// sing-box reload_config: explicit unsupported, no fake success.
-	if _, err := srv.toolReloadConfig(context.Background(), nil); err == nil ||
-		!strings.Contains(err.Error(), "no-op") {
-		t.Fatalf("sing-box reload_config err = %v", err)
-	}
-
-	// xray: both unsupported.
-	setBinName(t, srv, "xray")
+	// Non-mihomo bin_name: both refuse, only mihomo is supported.
+	setBinName(t, srv, "other-core")
 	if _, err := srv.toolClearDNSCache(context.Background(), nil); err == nil ||
-		!strings.Contains(err.Error(), "不支持") {
-		t.Fatalf("xray clear_dns_cache err = %v", err)
+		!strings.Contains(err.Error(), "只支持 mihomo") {
+		t.Fatalf("unsupported clear_dns_cache err = %v", err)
 	}
 	if _, err := srv.toolReloadConfig(context.Background(), nil); err == nil ||
-		!strings.Contains(err.Error(), "不支持") {
-		t.Fatalf("xray reload_config err = %v", err)
+		!strings.Contains(err.Error(), "只支持 mihomo") {
+		t.Fatalf("unsupported reload_config err = %v", err)
 	}
 }
 

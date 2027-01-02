@@ -18,7 +18,6 @@ func TestParseSettings(t *testing.T) {
 bin_name="mihomo"
 network_mode="tun"
 subscription_url_mihomo=("https://example.com/sub?token=abc" "https://example.com/sub2")
-subscription_url_singbox=""
 githubtoken="ghp_secretvalue123456"
 mcp_enable="true"
 mcp_allow_write="false"
@@ -379,14 +378,21 @@ func TestUnsupportedCore(t *testing.T) {
 	settingsPath := srv.paths.settingsPath()
 	data, _ := os.ReadFile(settingsPath)
 	_ = os.WriteFile(settingsPath,
-		[]byte(strings.Replace(string(data), `bin_name="mihomo"`, `bin_name="xray"`, 1)), 0o644)
+		[]byte(strings.Replace(string(data), `bin_name="mihomo"`, `bin_name="other-core"`, 1)), 0o644)
 	result := toolCall(t, srv, "list_policies", `{}`)
-	if result["isError"] != true || !strings.Contains(toolText(result), "xray") {
+	if result["isError"] != true || !strings.Contains(toolText(result), "other-core") ||
+		!strings.Contains(toolText(result), "只支持 mihomo") {
 		t.Fatalf("unsupported core should error clearly: %v", result)
 	}
-	// overview still works
+	// Overview still works as a diagnostic, reporting the unsupported
+	// core instead of probing a controller.
 	result = toolCall(t, srv, "get_overview", `{}`)
+	if result["isError"] == true || !strings.Contains(toolText(result), "只支持 mihomo") {
+		t.Fatalf("overview should report unsupported core: %s", toolText(result))
+	}
+	// settings.ini stays readable so bin_name can be corrected.
+	result = toolCall(t, srv, "get_config_file", `{"target":"settings"}`)
 	if result["isError"] == true {
-		t.Fatalf("overview should work on xray: %s", toolText(result))
+		t.Fatalf("settings read should stay available: %s", toolText(result))
 	}
 }

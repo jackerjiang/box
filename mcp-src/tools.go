@@ -82,13 +82,13 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "list_policies",
-			Description: "策略组列表: 组名、类型、当前选中节点、成员及最近延迟。仅 mihomo/sing-box。",
+			Description: "策略组列表: 组名、类型、当前选中节点、成员及最近延迟。仅 mihomo。",
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolListPolicies,
 		},
 		{
 			Name:        "get_connections",
-			Description: "当前活跃连接(域名/IP、命中规则、策略链、流量), 可按域名过滤。仅 mihomo/sing-box。",
+			Description: "当前活跃连接(域名/IP、命中规则、策略链、流量), 可按域名过滤。仅 mihomo。",
 			InputSchema: schema(map[string]any{
 				"domain": strProp("可选, 只返回主机名包含此字符串的连接"),
 				"limit":  intProp("最多返回条数, 默认100, 上限500"),
@@ -97,7 +97,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "get_rules",
-			Description: "规则列表, 可按关键词过滤并分页。仅 mihomo/sing-box。",
+			Description: "规则列表, 可按关键词过滤并分页。仅 mihomo。",
 			InputSchema: schema(map[string]any{
 				"keyword": strProp("可选, 匹配规则类型/内容/目标策略"),
 				"offset":  intProp("分页偏移, 默认0"),
@@ -107,7 +107,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "diagnose_domain",
-			Description: "给定域名综合诊断: 相关活跃连接、命中规则(与 match_rule 同一本地求值, 含 RULE-SET 本地缓存/mrs 与 assume_defaults, 顶层 matched/definite/assumptions/policy_chain 与 match_rule 一致, 完整结果在 match_rule 字段)、各策略组当前落点。可选 port/network/in_type/src_ip/src_port/process/ip/assume_defaults 与 match_rule 同义。仅 mihomo/sing-box。",
+			Description: "给定域名综合诊断: 相关活跃连接、命中规则(与 match_rule 同一本地求值, 含 RULE-SET 本地缓存/mrs 与 assume_defaults, 顶层 matched/definite/assumptions/policy_chain 与 match_rule 一致, 完整结果在 match_rule 字段)、各策略组当前落点。可选 port/network/in_type/src_ip/src_port/process/ip/assume_defaults 与 match_rule 同义。仅 mihomo。",
 			InputSchema: schema(map[string]any{
 				"domain":          strProp("要诊断的域名, 如 example.com"),
 				"ip":              strProp("可选目标 IP, 缺省 assume_defaults 时经核心 DNS 自动解析"),
@@ -123,7 +123,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "get_traffic",
-			Description: "总流量与当前上下行速率快照(采样间隔内计算)。仅 mihomo/sing-box。",
+			Description: "总流量与当前上下行速率快照(采样间隔内计算)。仅 mihomo。",
 			InputSchema: schema(map[string]any{
 				"sample_seconds": intProp("采样秒数, 默认1, 上限5"),
 			}),
@@ -146,7 +146,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "get_config_file",
-			Description: "读取整份配置文件原文: target=core(当前内核配置, 按 settings.ini 解析实际路径)|settings(settings.ini)。默认 redact=true: secret/password/uuid/token 与订阅 URL 凭据替换为 __BOX_REDACTED_n__ 占位符, 编辑回传时保留占位符即可, 服务端恢复原值。redact=false 返回原文并记审计(需配置写权限)。上限 2MiB。" + rawReadNote,
+			Description: "读取整份配置文件原文: target=core(mihomo 配置, 按 settings.ini 解析实际路径; bin_name 非 mihomo 时拒绝, 只支持 mihomo)|settings(settings.ini)。默认 redact=true: secret/password/uuid/token 与订阅 URL 凭据替换为 __BOX_REDACTED_n__ 占位符, 编辑回传时保留占位符即可, 服务端恢复原值。redact=false 返回原文并记审计(需配置写权限)。上限 2MiB。" + rawReadNote,
 			InputSchema: schema(map[string]any{
 				"target": strProp("core | settings, 默认 core"),
 				"redact": boolProp("默认 true; false 返回未脱敏原文(记审计)"),
@@ -172,7 +172,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "match_rule",
-			Description: "解释某域名/IP 会命中哪条规则: 按 /rules 顺序本地求值 DOMAIN/SUFFIX/KEYWORD/REGEX/WILDCARD、IP-CIDR(6)/IP-SUFFIX、SRC-IP-CIDR、DST/SRC-PORT、NETWORK、IN-TYPE、PROCESS-NAME/PATH(含正则/通配)、MATCH、AND/OR/NOT 逻辑组合(三值逻辑), 以及 RULE-SET 本地缓存文件(classical/domain/ipcidr, yaml/text/mrs; sing-box binary 与 GEOIP/GEOSITE 仍无法求值), 返回首个确定命中、其之前无法求值的规则(可能更早命中, definite=false)与策略链当前落点。assume_defaults 默认 true: 缺 port 按 443、缺 network 按 tcp、域名经核心 DNS 自动解析补 IP(fake-ip 不采用), 假设全部列在 assumptions, definite=true 也是带假设判定; 显式传参优先, assume_defaults=false 关闭。近似结果, 实际以 get_connections 为准。仅 mihomo/sing-box。",
+			Description: "解释某域名/IP 会命中哪条规则: 按 /rules 顺序本地求值 DOMAIN/SUFFIX/KEYWORD/REGEX/WILDCARD、IP-CIDR(6)/IP-SUFFIX、SRC-IP-CIDR、DST/SRC-PORT、NETWORK、IN-TYPE、PROCESS-NAME/PATH(含正则/通配)、MATCH、AND/OR/NOT 逻辑组合(三值逻辑), 以及 RULE-SET 本地缓存文件(classical/domain/ipcidr, yaml/text/mrs; GEOIP/GEOSITE 仍无法求值), 返回首个确定命中、其之前无法求值的规则(可能更早命中, definite=false)与策略链当前落点。assume_defaults 默认 true: 缺 port 按 443、缺 network 按 tcp、域名经核心 DNS 自动解析补 IP(fake-ip 不采用), 假设全部列在 assumptions, definite=true 也是带假设判定; 显式传参优先, assume_defaults=false 关闭。近似结果, 实际以 get_connections 为准。仅 mihomo。",
 			InputSchema: schema(map[string]any{
 				"domain":          strProp("域名, 如 www.example.com (与 ip 至少给一个)"),
 				"ip":              strProp("目标 IP (与 domain 至少给一个)"),
@@ -197,13 +197,13 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "get_dns_status",
-			Description: "核心配置 dns 段摘要: enable/listen/enhanced-mode/fake-ip-range 与 filter 条数、nameserver(只保留 scheme://host)、nameserver-policy 键名。仅 mihomo/sing-box。",
+			Description: "核心配置 dns 段摘要: enable/listen/enhanced-mode/fake-ip-range 与 filter 条数、nameserver(只保留 scheme://host)、nameserver-policy 键名。仅 mihomo。",
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolGetDNSStatus,
 		},
 		{
 			Name:        "get_node_detail",
-			Description: "单个节点/策略组详情: 类型、alive、udp、延迟历史、所属 provider, 附配置文件中该节点的静态条目(脱敏, 主机名可见、凭据占位符; provider 节点无静态条目)。仅 mihomo/sing-box。",
+			Description: "单个节点/策略组详情: 类型、alive、udp、延迟历史、所属 provider, 附配置文件中该节点的静态条目(脱敏, 主机名可见、凭据占位符; provider 节点无静态条目)。仅 mihomo。",
 			InputSchema: schema(map[string]any{
 				"name": strProp("节点或策略组名"),
 			}, "name"),
@@ -211,13 +211,13 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "list_providers",
-			Description: "proxy-provider 与 rule-provider 列表: 类型、vehicle、更新时间、节点/规则数、存活数、健康检查开关。不返回订阅 URL。仅 mihomo/sing-box。",
+			Description: "proxy-provider 与 rule-provider 列表: 类型、vehicle、更新时间、节点/规则数、存活数、健康检查开关。不返回订阅 URL。仅 mihomo。",
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolListProviders,
 		},
 		{
 			Name:        "get_core_memory",
-			Description: "核心内存: controller /memory 的 inuse/oslimit(mihomo/sing-box) + 核心进程 RSS/峰值(/proc)。",
+			Description: "核心内存: controller /memory 的 inuse/oslimit(仅 mihomo) + 核心进程 RSS/峰值(/proc)。",
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolGetCoreMemory,
 		},
@@ -229,13 +229,13 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "check_config",
-			Description: "校验当前内核配置是否合法(box.tool check)。",
+			Description: "校验当前 mihomo 配置是否合法(box.tool check)。bin_name 非 mihomo 时拒绝(只支持 mihomo)。",
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolCheckConfig,
 		},
 		{
 			Name:        "select_policy",
-			Description: "切换策略组选中节点(校验组与节点存在)。仅 mihomo/sing-box。" + writeNote,
+			Description: "切换策略组选中节点(校验组与节点存在)。仅 mihomo。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{
 				"group": strProp("策略组名"),
@@ -245,7 +245,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "set_mode",
-			Description: "切换出站模式: rule | global | direct。仅 mihomo/sing-box。" + writeNote,
+			Description: "切换出站模式: rule | global | direct。仅 mihomo。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{
 				"mode": strProp("rule | global | direct"),
@@ -254,7 +254,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "test_delay",
-			Description: "测试节点或策略组延迟(ms)。仅 mihomo/sing-box。" + writeNote,
+			Description: "测试节点或策略组延迟(ms)。仅 mihomo。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{
 				"name": strProp("节点或策略组名"),
@@ -264,7 +264,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "update_provider",
-			Description: "立即更新一个 proxy-provider 或 rule-provider(重新拉取订阅, 最长约 60 秒)。仅 mihomo/sing-box。" + writeNote,
+			Description: "立即更新一个 proxy-provider 或 rule-provider(重新拉取订阅, 最长约 60 秒)。仅 mihomo。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{
 				"name": strProp("provider 名, 见 list_providers"),
@@ -274,7 +274,7 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "close_connections",
-			Description: "关闭活跃连接: id 关单条、domain 按主机名包含过滤批量关、all=true 关全部。必须指定其一。仅 mihomo/sing-box。" + writeNote,
+			Description: "关闭活跃连接: id 关单条、domain 按主机名包含过滤批量关、all=true 关全部。必须指定其一。仅 mihomo。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{
 				"id":     strProp("连接 id, 见 get_connections"),
@@ -285,28 +285,28 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "clear_dns_cache",
-			Description: "清核心 DNS 与 fake-ip 缓存: mihomo/sing-box 经 clash API POST /cache/dns/flush 与 /cache/fakeip/flush, 逐项报告结果, 部分失败 ok=false 不掩盖(sing-box 旧版无 dns flush 端点会如实报 404)。其他内核明确不支持。" + writeNote,
+			Description: "清核心 DNS 与 fake-ip 缓存: 经 clash API POST /cache/dns/flush 与 /cache/fakeip/flush, 逐项报告结果, 部分失败 ok=false 不掩盖。仅 mihomo。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolClearDNSCache,
 		},
 		{
 			Name:        "reload_config",
-			Description: "热重载当前核心配置文件, 不重启核心。仅 mihomo 支持(PUT /configs?force=true, path 为实际配置文件路径); sing-box 的 PUT /configs 是 no-op, 明确报不支持并提示 restart_core, 不冒充热重载也不自动 fallback 到重启。settings.ini 变更不经此生效。" + writeNote,
+			Description: "热重载当前 mihomo 配置文件, 不重启核心。仅 mihomo(PUT /configs?force=true, path 为实际配置文件路径), 不自动 fallback 到重启。settings.ini 变更不经此生效。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolReloadConfig,
 		},
 		{
 			Name:        "update_subscription",
-			Description: "更新订阅(box.tool subs, 最长约 180 秒): 下载订阅, 核心运行时随后 reload。副作用: mihomo 且 auto_modify_config=true 时重写核心配置 proxy-providers 段; renew=true 时整份替换 mihomo 配置并重启核心; sing-box 整份替换配置并重启核心。settings.ini update_subscription=false 或内核非 mihomo/sing-box 时直接拒绝不执行。运维级写权限(config_write=false 时仍可用)。" + writeNote,
+			Description: "更新订阅(box.tool subs, 最长约 180 秒): 下载订阅, 核心运行时随后 reload。副作用: auto_modify_config=true 时重写核心配置 proxy-providers 段; renew=true 时整份替换 mihomo 配置并重启核心。settings.ini update_subscription=false 或 bin_name 非 mihomo(只支持 mihomo)时直接拒绝不执行。运维级写权限(config_write=false 时仍可用)。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolUpdateSubscription,
 		},
 		{
 			Name:        "update_geo",
-			Description: "更新 GeoIP/GeoSite 数据(box.tool geox, 最长约 180 秒): 下载当前内核的 geo 数据文件, 核心运行时随后 reload(不重启)。不含订阅更新(geosub 合并命令未包装)。settings.ini update_geo=false 时直接拒绝不执行。运维级写权限(config_write=false 时仍可用)。" + writeNote,
+			Description: "更新 GeoIP/GeoSite 数据(box.tool geox, 最长约 180 秒): 下载 mihomo 的 geo 数据文件, 核心运行时随后 reload(不重启)。不含订阅更新(geosub 合并命令未包装)。settings.ini update_geo=false 或 bin_name 非 mihomo 时直接拒绝不执行。运维级写权限(config_write=false 时仍可用)。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolUpdateGeo,
@@ -320,14 +320,14 @@ func (s *Server) tools() []toolDef {
 		},
 		{
 			Name:        "restart_core",
-			Description: "重启代理内核并重建透明代理规则(box.service restart)。" + writeNote,
+			Description: "重启 mihomo 内核并重建透明代理规则(box.service restart)。bin_name 非 mihomo 时拒绝(只支持 mihomo)。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolRestartCore,
 		},
 		{
 			Name:        "start_box",
-			Description: "启动 Box(核心 + 透明代理规则)。" + writeNote,
+			Description: "启动 Box(mihomo 核心 + 透明代理规则)。bin_name 非 mihomo 时拒绝(只支持 mihomo)。" + writeNote,
 			Write:       true,
 			InputSchema: schema(map[string]any{}),
 			Run:         s.toolStartBox,
@@ -414,14 +414,14 @@ func (s *Server) settings() (*Settings, error) {
 	return parseSettingsFile(s.paths.settingsPath())
 }
 
-func (s *Server) requireControllerCore() (*Settings, error) {
+func (s *Server) requireMihomoCore() (*Settings, error) {
 	st, err := s.settings()
 	if err != nil {
 		return nil, fmt.Errorf("read settings.ini: %w", err)
 	}
 	bin := st.get("bin_name", "mihomo")
-	if bin != "mihomo" && bin != "sing-box" {
-		return nil, fmt.Errorf("当前内核 %s 不提供 Clash 兼容 API, 此工具仅支持 mihomo/sing-box; 可用 get_logs/get_overview/start_box/stop_box/restart_core", bin)
+	if err := requireMihomoBin(bin); err != nil {
+		return nil, fmt.Errorf("%w; 可用 get_logs/get_overview/get_settings/stop_box, 或改 settings.ini 的 bin_name", err)
 	}
 	return st, nil
 }
@@ -491,8 +491,8 @@ func (s *Server) toolGetOverview(ctx context.Context, _ map[string]any) (any, er
 	out["controller_addr"] = target.displayAddr()
 	out["controller_source"] = target.source
 	out["controller_secret_set"] = target.secret != ""
-	if bin := st.get("bin_name", "mihomo"); bin != "mihomo" && bin != "sing-box" {
-		out["controller_error"] = "当前内核 " + bin + " 不提供 Clash 兼容 API"
+	if bin := st.get("bin_name", "mihomo"); bin != "mihomo" {
+		out["controller_error"] = unsupportedCoreError(bin).Error()
 	} else if raw, err := s.controller.get(ctx, "/version"); err != nil {
 		out["controller_error"] = redactText(err.Error(), s.token, target.secret)
 	} else {
@@ -517,7 +517,7 @@ func (s *Server) toolGetSettings(_ context.Context, _ map[string]any) (any, erro
 		"ipv6", "performance_mode", "proxy_mode", "proxy_tcp", "proxy_udp",
 		"bypass_cn_ip", "enable_network_service_control", "renew",
 		"update_subscription", "update_geo", "run_crontab", "interva_update",
-		"use_ghproxy", "mihomo_stable", "singbox_stable",
+		"use_ghproxy", "mihomo_stable",
 		"mcp_enable", "mcp_listen", "mcp_allow_cidrs", "mcp_allow_write",
 		"mcp_allow_config_write",
 		"mcp_lockdown_controller",
@@ -529,7 +529,6 @@ func (s *Server) toolGetSettings(_ context.Context, _ map[string]any) (any, erro
 		}
 	}
 	out["subscription_url_mihomo_count"] = st.ArrayCount["subscription_url_mihomo"]
-	out["subscription_url_singbox_set"] = st.Raw["subscription_url_singbox"] != ""
 	out["githubtoken_set"] = st.Raw["githubtoken"] != ""
 	return out, nil
 }
@@ -559,7 +558,7 @@ func (s *Server) fetchProxies(ctx context.Context) (map[string]proxyEntry, error
 }
 
 func (s *Server) toolListPolicies(ctx context.Context, _ map[string]any) (any, error) {
-	if _, err := s.requireControllerCore(); err != nil {
+	if _, err := s.requireMihomoCore(); err != nil {
 		return nil, err
 	}
 	proxies, err := s.fetchProxies(ctx)
@@ -635,7 +634,7 @@ func summarizeConnection(c connectionEntry) map[string]any {
 }
 
 func (s *Server) toolGetConnections(ctx context.Context, args map[string]any) (any, error) {
-	if _, err := s.requireControllerCore(); err != nil {
+	if _, err := s.requireMihomoCore(); err != nil {
 		return nil, err
 	}
 	resp, err := s.fetchConnections(ctx)
@@ -684,7 +683,7 @@ func (s *Server) fetchRules(ctx context.Context) ([]ruleEntry, error) {
 }
 
 func (s *Server) toolGetRules(ctx context.Context, args map[string]any) (any, error) {
-	if _, err := s.requireControllerCore(); err != nil {
+	if _, err := s.requireMihomoCore(); err != nil {
 		return nil, err
 	}
 	rules, err := s.fetchRules(ctx)
@@ -726,7 +725,7 @@ func (s *Server) toolDiagnoseDomain(ctx context.Context, args map[string]any) (a
 	if domain == "" {
 		return nil, fmt.Errorf("domain is required")
 	}
-	if _, err := s.requireControllerCore(); err != nil {
+	if _, err := s.requireMihomoCore(); err != nil {
 		return nil, err
 	}
 	out := map[string]any{"domain": domain}
@@ -779,12 +778,12 @@ func (s *Server) toolDiagnoseDomain(ctx context.Context, args map[string]any) (a
 		}
 		out["policy_groups_now"] = now
 	}
-	out["note"] = "matched/definite/assumptions/policy_chain 与 match_rule 同一本地求值(含 RULE-SET 本地缓存/mrs, assume_defaults 默认补 port=443/network=tcp 并经核心 DNS 解析 IP, fake-ip 不采用); GEOIP/GEOSITE、sing-box binary 规则集等仍无法本地求值, 列在 skipped_unevaluable, 排在命中前时 definite=false。近似结果, 实际命中以 active_connections 的 rule/chains 为准。"
+	out["note"] = "matched/definite/assumptions/policy_chain 与 match_rule 同一本地求值(含 RULE-SET 本地缓存/mrs, assume_defaults 默认补 port=443/network=tcp 并经核心 DNS 解析 IP, fake-ip 不采用); GEOIP/GEOSITE 等仍无法本地求值, 列在 skipped_unevaluable, 排在命中前时 definite=false。近似结果, 实际命中以 active_connections 的 rule/chains 为准。"
 	return out, nil
 }
 
 func (s *Server) toolGetTraffic(ctx context.Context, args map[string]any) (any, error) {
-	if _, err := s.requireControllerCore(); err != nil {
+	if _, err := s.requireMihomoCore(); err != nil {
 		return nil, err
 	}
 	sample := argInt(args, "sample_seconds", 1, 0, 5)
@@ -857,6 +856,9 @@ func (s *Server) toolGetLogs(_ context.Context, args map[string]any) (any, error
 }
 
 func (s *Server) toolCheckConfig(ctx context.Context, _ map[string]any) (any, error) {
+	if _, err := s.requireMihomoCore(); err != nil {
+		return nil, err
+	}
 	out, err := s.runScript(ctx, 60*time.Second, "box.tool", "check")
 	if err != nil {
 		return map[string]any{"ok": false, "output": out}, err
@@ -871,7 +873,7 @@ func (s *Server) toolSelectPolicy(ctx context.Context, args map[string]any) (any
 	if group == "" || node == "" {
 		return nil, fmt.Errorf("group and node are required")
 	}
-	if _, err := s.requireControllerCore(); err != nil {
+	if _, err := s.requireMihomoCore(); err != nil {
 		return nil, err
 	}
 	proxies, err := s.fetchProxies(ctx)
@@ -906,7 +908,7 @@ func (s *Server) toolSetMode(ctx context.Context, args map[string]any) (any, err
 	default:
 		return nil, fmt.Errorf("mode must be rule|global|direct")
 	}
-	if _, err := s.requireControllerCore(); err != nil {
+	if _, err := s.requireMihomoCore(); err != nil {
 		return nil, err
 	}
 	if _, err := s.controller.do(ctx, "PATCH", "/configs",
@@ -925,7 +927,7 @@ func (s *Server) toolTestDelay(ctx context.Context, args map[string]any) (any, e
 	if testURL == "" {
 		testURL = "https://www.gstatic.com/generate_204"
 	}
-	if _, err := s.requireControllerCore(); err != nil {
+	if _, err := s.requireMihomoCore(); err != nil {
 		return nil, err
 	}
 	path := "/proxies/" + escapeSegment(name) + "/delay?timeout=5000&url=" + url.QueryEscape(testURL)
@@ -942,6 +944,9 @@ func (s *Server) toolTestDelay(ctx context.Context, args map[string]any) (any, e
 }
 
 func (s *Server) toolRestartCore(ctx context.Context, _ map[string]any) (any, error) {
+	if _, err := s.requireMihomoCore(); err != nil {
+		return nil, err
+	}
 	out, err := s.runScript(ctx, 120*time.Second, "box.service", "restart")
 	if err != nil {
 		return map[string]any{"ok": false, "output": out}, err
@@ -950,6 +955,9 @@ func (s *Server) toolRestartCore(ctx context.Context, _ map[string]any) (any, er
 }
 
 func (s *Server) toolStartBox(ctx context.Context, _ map[string]any) (any, error) {
+	if _, err := s.requireMihomoCore(); err != nil {
+		return nil, err
+	}
 	out1, err := s.runScript(ctx, 120*time.Second, "box.service", "start")
 	if err != nil {
 		return map[string]any{"ok": false, "output": out1}, err

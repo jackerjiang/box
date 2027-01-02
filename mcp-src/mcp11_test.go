@@ -35,10 +35,10 @@ func TestNormalizeRuleType(t *testing.T) {
 		"RuleSet":             "RULE-SET", "Network": "NETWORK",
 		"Uid": "UID", "SubRules": "SUB-RULE", "Match": "MATCH",
 		"AND": "AND", "OR": "OR", "NOT": "NOT",
-		// Config forms and sing-box snake_case keep working.
+		// Config forms keep working.
 		"DOMAIN-SUFFIX": "DOMAIN-SUFFIX", "RULE-SET": "RULE-SET",
-		"domain_suffix": "DOMAIN-SUFFIX", "ip_cidr": "IP-CIDR",
-		"rule_set": "RULE-SET", "final": "MATCH",
+		"IP-CIDR": "IP-CIDR", "SRC-IP-CIDR": "SRC-IP-CIDR",
+		"DST-PORT": "DST-PORT", "MATCH": "MATCH",
 	} {
 		if got := normalizeRuleType(in); got != want {
 			t.Errorf("normalizeRuleType(%q) = %q, want %q", in, got, want)

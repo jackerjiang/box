@@ -10,6 +10,14 @@ TOOL_LOG="${box_run}/tool.log"
 busybox mkdir -p "$(dirname "$TOOL_LOG")"
 box_log="$TOOL_LOG"
 
+# Only mihomo is supported. Never silently rewrite the user's
+# bin_name: fail loudly and let the user switch it back.
+require_mihomo_bin() {
+  [ "${bin_name}" = "mihomo" ] && return 0
+  log Error "bin_name=\"${bin_name}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，请将 settings.ini 的 bin_name 改回 \"mihomo\" 后再启动（未自动修改配置）。"
+  return 1
+}
+
 # 设置 GitHub API 访问配置
 setup_github_api() {
   rev1="busybox wget --no-check-certificate -qO-"
@@ -236,6 +244,10 @@ restart_box() {
     log Error "restart_box: 未指定需要重启的核心"
     return 1
   fi
+  if [ "$core_to_restart" != "mihomo" ]; then
+    log Error "核心 \"${core_to_restart}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，请将 settings.ini 的 bin_name 改回 \"mihomo\" 后再启动（未自动修改配置）。"
+    return 1
+  fi
   
   "${scripts_dir}/box.service" restart "$core_to_restart"
   
@@ -252,15 +264,8 @@ restart_box() {
 
 # 检查配置
 check() {
+  require_mihomo_bin || return 1
   case "${bin_name}" in
-    sing-box)
-      if ${bin_path} check -c "${sing_config}" > "${box_run}/${bin_name}_report.log" 2>&1; then
-        log Info "${sing_config} 检查通过"
-      else
-        log Debug "${sing_config}"
-        log Error "$(<"${box_run}/${bin_name}_report.log")" >&2
-      fi
-      ;;
     mihomo)
       if ${bin_path} -t -d "${box_dir}/mihomo" -f "${mihomo_config}" > "${box_run}/${bin_name}_report.log" 2>&1; then
         log Info "${mihomo_config} 检查通过"
@@ -269,38 +274,18 @@ check() {
         log Error "$(<"${box_run}/${bin_name}_report.log")" >&2
       fi
       ;;
-    xray)
-      export XRAY_LOCATION_ASSET="${box_dir}/xray"
-      if ${bin_path} -test -confdir "${box_dir}/${bin_name}" > "${box_run}/${bin_name}_report.log" 2>&1; then
-        log Info "配置检查通过"
-      else
-        log Debug "$(ls ${box_dir}/${bin_name})"
-        log Error "$(<"${box_run}/${bin_name}_report.log")" >&2
-      fi
-      ;;
-    v2fly)
-      export V2RAY_LOCATION_ASSET="${box_dir}/v2fly"
-      if ${bin_path} test -d "${box_dir}/${bin_name}" > "${box_run}/${bin_name}_report.log" 2>&1; then
-        log Info "配置检查通过"
-      else
-        log Debug "$(ls ${box_dir}/${bin_name})"
-        log Error "$(<"${box_run}/${bin_name}_report.log")" >&2
-      fi
-      ;;
-    hysteria)
-      true
-      ;;
     *)
-      log Error "<${bin_name}> 未知的二进制文件."
-      exit 1
+      require_mihomo_bin
+      return 1
       ;;
   esac
 }
 
 # 重载基础配置
 reload() {
-  ip_port=$(if [ "${bin_name}" = "mihomo" ]; then busybox awk '/external-controller:/ {print $2}' "${mihomo_config}" | sed "s/'//g"; else busybox awk -F'[:,]' '/"external_controller"/ {print $2":"$3}' "${sing_config}" | sed 's/^[ \t]*//;s/"//g'; fi;)
-  secret=$(if [ "${bin_name}" = "mihomo" ]; then busybox awk '/^secret:/ {print $2}' "${mihomo_config}" | sed 's/"//g'; else busybox awk -F'"' '/"secret"/ {print $4}' "${sing_config}" | head -n 1; fi;)
+  require_mihomo_bin || return 1
+  ip_port=$(busybox awk '/external-controller:/ {print $2}' "${mihomo_config}" | sed "s/'//g")
+  secret=$(busybox awk '/^secret:/ {print $2}' "${mihomo_config}" | sed 's/"//g')
 
   curl_command="curl"
   if ! command -v curl >/dev/null; then
@@ -326,25 +311,8 @@ reload() {
         return 1
       fi
       ;;
-    "sing-box")
-      endpoint="http://${ip_port}/configs?force=true"
-      if ${curl_command} -X PUT -H "Authorization: Bearer ${secret}" "${endpoint}" -d '{"path": "", "payload": ""}' 2>&1; then
-        log Info "${bin_name} 配置重载成功."
-        return 0
-      else
-        log Error "${bin_name} 配置重载失败 !"
-        return 1
-      fi
-      ;;
-    "xray"|"v2fly"|"hysteria")
-      if [ -f "${box_pid}" ]; then
-        if kill -0 "$(<"${box_pid}" 2>/dev/null)"; then
-          restart_box
-        fi
-      fi
-      ;;
     *)
-      log Warning "${bin_name} 不支持使用 API 重载配置."
+      require_mihomo_bin
       return 1
       ;;
   esac
@@ -428,33 +396,17 @@ upyq() {
 
 # 检查并更新 geoip 和 geosite
 upgeox() {
+  require_mihomo_bin || return 1
   geodata_mode=$(busybox awk '!/^ *#/ && /geodata-mode:*./{print $2}' "${mihomo_config}")
   [ -z "${geodata_mode}" ] && geodata_mode=false
-  case "${bin_name}" in
-    mihomo)
-      geoip_file="${box_dir}/mihomo/Country.mmdb"
-      geoip_url="https://github.com/MetaCubeX/meta-rules-dat/raw/release/country-lite.mmdb"
-      geosite_file="${box_dir}/mihomo/GeoSite.dat"
-      geosite_url="https://github.com/MetaCubeX/meta-rules-dat/raw/release/geosite.dat"
-      ;;
-    sing-box)
-      geoip_file="${box_dir}/sing-box/geoip.db"
-      geoip_url="https://github.com/MetaCubeX/meta-rules-dat/raw/release/geoip-lite.db"
-      geosite_file="${box_dir}/sing-box/geosite.db"
-      geosite_url="https://github.com/MetaCubeX/meta-rules-dat/raw/release/geosite.db"
-      ;;
-    *)
-      geoip_file="${box_dir}/${bin_name}/geoip.dat"
-      geoip_url="https://github.com/MetaCubeX/meta-rules-dat/raw/release/geoip-lite.dat"
-      geosite_file="${box_dir}/${bin_name}/geosite.dat"
-      geosite_url="https://github.com/MetaCubeX/meta-rules-dat/raw/release/geosite.dat"
-      ;;
-  esac
+  geoip_file="${box_dir}/mihomo/Country.mmdb"
+  geoip_url="https://github.com/MetaCubeX/meta-rules-dat/raw/release/country-lite.mmdb"
+  geosite_file="${box_dir}/mihomo/GeoSite.dat"
+  geosite_url="https://github.com/MetaCubeX/meta-rules-dat/raw/release/geosite.dat"
   if [ "${update_geo}" = "true" ] && { log Info "每日更新 GeoX" && log Debug "正在下载 ${geoip_url}"; } && upfile "${geoip_file}" "${geoip_url}" && { log Debug "正在下载 ${geosite_url}" && upfile "${geosite_file}" "${geosite_url}"; }; then
 
-    find "${box_dir}/${bin_name}" -maxdepth 1 -type f -name "*.db.bak" -delete
-    find "${box_dir}/${bin_name}" -maxdepth 1 -type f -name "*.dat.bak" -delete
-    find "${box_dir}/${bin_name}" -maxdepth 1 -type f -name "*.mmdb.bak" -delete
+    find "${box_dir}/mihomo" -maxdepth 1 -type f -name "*.dat.bak" -delete
+    find "${box_dir}/mihomo" -maxdepth 1 -type f -name "*.mmdb.bak" -delete
 
     log Debug "更新 GeoX 于 $(date "+%F %R")"
     return 0
@@ -464,12 +416,14 @@ upgeox() {
 }
 
 upgeox_all() {
+  # "all" is mihomo-only now; keep working during install even if the
+  # saved bin_name still names a removed core (config is not touched).
   local original_bin_name=$bin_name
-  for core in mihomo sing-box xray v2fly; do
-      bin_name=$core
-      upgeox
-  done
+  bin_name="mihomo"
+  upgeox
+  local rc=$?
   bin_name=$original_bin_name
+  return $rc
 }
 
 # 更新 mihomo 配置的 proxy-providers
@@ -587,6 +541,7 @@ EOF
 
 # 检查并更新订阅
 upsubs() {
+  require_mihomo_bin || return 1
   if [ "${update_subscription}" != "true" ]; then
     log Warning "更新订阅已禁用: update_subscription=\"${update_subscription}\""
     return 1
@@ -738,34 +693,8 @@ upsubs() {
         return 0
       fi
       ;;
-    "sing-box")
-      update_file_name="${sing_config}"
-      if [ -n "${subscription_url_singbox}" ]; then
-        log Info "${bin_name} 每日更新订阅 → $(date)"
-        log Debug "正在下载 ${update_file_name}"
-        if upfile "${update_file_name}" "${subscription_url_singbox}" "sing-box"; then
-          log Info "${update_file_name} 已保存"
-          log Info "更新订阅于 $(date +"%F %R")"
-          if [ -f "${box_pid}" ]; then
-            kill -0 "$(<"${box_pid}" 2>/dev/null)" && \
-            $scripts_dir/box.service restart 2>/dev/null
-          fi
-          return 0
-        else
-          log Error "更新订阅失败"
-          return 1
-        fi
-      else
-        log Warning "${bin_name} 订阅链接为空..."
-        return 1
-      fi
-      ;;
-    "xray"|"v2fly"|"hysteria")
-      log Warning "${bin_name} 不支持订阅功能.."
-      return 1
-      ;;
     *)
-      log Error "<${bin_name}> 未知的二进制文件."
+      require_mihomo_bin
       return 1
       ;;
   esac
@@ -780,15 +709,14 @@ upkernel() {
     return 1
   fi
 
-  local target_bin_name="${core_to_update}"
   case "${core_to_update}" in
-    "mihomo_smart")
-      target_bin_name="mihomo"
-      ;;
-    "sing-box_ref1nd")
-      target_bin_name="sing-box"
+    "mihomo"|"mihomo_smart") ;;
+    *)
+      log Error "核心 \"${core_to_update}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo/mihomo_smart，不再下载其他内核。"
+      return 1
       ;;
   esac
+  local target_bin_name="mihomo"
 
   mkdir -p "${bin_dir}/backup"
   if [ -f "${bin_dir}/${target_bin_name}" ]; then
@@ -835,50 +763,6 @@ upkernel() {
       log Debug "下载 ${download_link}"
       upfile "${box_dir}/${file_kernel}.gz" "${download_link}" && xkernel "$core_to_update" "" "" "" "$file_kernel"
       ;;
-    "sing-box_ref1nd")
-      log Info "正在更新 sing-box reF1nd 核心"
-      local api_url="https://api.github.com/repos/reF1nd/sing-box-releases/releases"
-      local url_down="https://github.com/reF1nd/sing-box-releases/releases"
-
-      if [ "${singbox_stable}" = "disable" ]; then
-        log Debug "正在下载 ${core_to_update} 预发布版本"
-        latest_version=$($rev1 "${api_url}" | grep "tag_name" | busybox grep -oE "v[0-9].*" | head -1 | cut -d'"' -f1)
-      else
-        log Debug "正在下载 ${core_to_update} 最新稳定版本"
-        latest_version=$($rev1 "${api_url}/latest" | grep "tag_name" | busybox grep -oE "v[0-9].*" | head -1 | cut -d'"' -f1)
-      fi
-
-      if [ -z "$latest_version" ]; then
-        log Error "获取 sing-box reF1nd 最新版本失败"
-        return 1
-      fi
-
-      local file_kernel="${core_to_update}-${arch}"
-      local download_link="${url_down}/download/${latest_version}/sing-box-${latest_version#v}-${platform}-${arch}.tar.gz"
-      log Debug "下载 ${download_link}"
-      upfile "${box_dir}/${file_kernel}.tar.gz" "${download_link}" && xkernel "$core_to_update" "$platform" "$arch" "$latest_version" "$file_kernel"
-      ;;
-    "sing-box")
-      api_url="https://api.github.com/repos/SagerNet/sing-box/releases"
-      url_down="https://github.com/SagerNet/sing-box/releases"
-
-      if [ "${singbox_stable}" = "disable" ]; then
-        log Debug "下载 ${core_to_update} 预发行版"
-        latest_version=$($rev1 "${api_url}" | grep "tag_name" | busybox grep -oE "v[0-9].*" | head -1 | cut -d'"' -f1)
-      else
-        log Debug "下载 ${core_to_update} 最新稳定版"
-        latest_version=$($rev1 "${api_url}/latest" | grep "tag_name" | busybox grep -oE "v[0-9.]*" | head -1)
-      fi
-
-      if [ -z "$latest_version" ]; then
-        log Error "获取 sing-box 最新 稳定版/测试版/Alpha版 失败"
-        return 1
-      fi
-
-      download_link="${url_down}/download/${latest_version}/sing-box-${latest_version#v}-${platform}-${arch}.tar.gz"
-      log Debug "下载 ${download_link}"
-      upfile "${box_dir}/${file_kernel}.tar.gz" "${download_link}" && xkernel "$core_to_update" "$platform" "$arch" "$latest_version" "$file_kernel"
-      ;;
     "mihomo")
       download_link="https://github.com/MetaCubeX/mihomo/releases"
 
@@ -907,57 +791,8 @@ upkernel() {
       log Debug "下载 ${download_link}/download/${tag}/${filename}.gz"
       upfile "${box_dir}/${file_kernel}.gz" "${download_link}/download/${tag}/${filename}.gz" && xkernel "$core_to_update" "" "" "" "$file_kernel"
       ;;
-    "xray"|"v2fly")
-      [ "${core_to_update}" = "xray" ] && bin='Xray' || bin='v2ray'
-      api_url="https://api.github.com/repos/$(if [ "${core_to_update}" = "xray" ]; then echo "XTLS/Xray-core/releases"; else echo "v2fly/v2ray-core/releases"; fi)"
-      latest_version=$($rev1 ${api_url} | grep "tag_name" | busybox grep -oE "v[0-9.]*" | head -1)
-
-      if [ -z "$latest_version" ]; then
-        log Error "获取 ${core_to_update} 最新版本号失败"
-        return 1
-      fi
-
-      case $(uname -m) in
-        "i386") download_file="$bin-linux-32.zip" ;;
-        "x86_64") download_file="$bin-linux-64.zip" ;;
-        "armv7l"|"armv8l") download_file="$bin-linux-arm32-v7a.zip" ;;
-        "aarch64") download_file="$bin-android-arm64-v8a.zip" ;;
-        *) log Error "不支持的架构: $(uname -m)" >&2; return 1 ;;
-      esac
-      download_link="https://github.com/$(if [ "${core_to_update}" = "xray" ]; then echo "XTLS/Xray-core/releases"; else echo "v2fly/v2ray-core/releases"; fi)"
-      log Debug "正在下载 ${download_link}/download/${latest_version}/${download_file}"
-      upfile "${box_dir}/${file_kernel}.zip" "${download_link}/download/${latest_version}/${download_file}" && xkernel "$core_to_update" "" "" "" "$file_kernel"
-      ;;
-    "hysteria")
-      local arch
-      case $(uname -m) in
-        "aarch64") arch="arm64" ;;
-        "armv7l" | "armv8l") arch="armv7" ;;
-        "i686") arch="386" ;;
-        "x86_64") arch="amd64" ;;
-        *)
-          log Warning "不支持的架构: $(uname -m)"
-          return 1
-          ;;
-      esac
-      mkdir -p "${bin_dir}/backup"
-      if [ -f "${bin_dir}/hysteria" ]; then
-        cp "${bin_dir}/hysteria" "${bin_dir}/backup/hysteria.bak" >/dev/null 2>&1
-      fi
-      local latest_version=$($rev1 "https://api.github.com/repos/apernet/hysteria/releases" | grep "tag_name" | grep -oE "[0-9.].*" | head -1 | sed 's/,//g' | cut -d '"' -f 1)
-
-      if [ -z "$latest_version" ]; then
-        log Error "获取 hysteria 最新版本号失败"
-        return 1
-      fi
-
-      local download_link="https://github.com/apernet/hysteria/releases/download/app%2Fv${latest_version}/hysteria-android-${arch}"
-
-      log Debug "正在下载 ${download_link}"
-      upfile "${bin_dir}/hysteria" "${download_link}" && xkernel "$core_to_update"
-      ;;
     *)
-      log Error "<${core_to_update}> 未知的二进制文件."
+      log Error "核心 \"${core_to_update}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo/mihomo_smart，不再下载其他内核。"
       return 1
       ;;
   esac
@@ -976,13 +811,15 @@ xkernel() {
   local latest_version="$4"
   local file_kernel="$5"
   
+  case "${core_to_process}" in
+    "mihomo"|"mihomo_smart") ;;
+    *)
+      log Error "核心 \"${core_to_process}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo/mihomo_smart，不再安装其他内核。"
+      return 1
+      ;;
+  esac
   local original_bin_name=$bin_name
-  local target_bin_name="$core_to_process"
-  if [ "$core_to_process" = "mihomo_smart" ]; then
-    target_bin_name="mihomo"
-  elif [ "$core_to_process" = "sing-box_ref1nd" ]; then
-    target_bin_name="sing-box"
-  fi
+  local target_bin_name="mihomo"
   
   bin_name=$core_to_process
 
@@ -1001,58 +838,8 @@ xkernel() {
         return 1
       fi
       ;;
-    "sing-box"|"sing-box_ref1nd")
-      tar_command="tar"
-      if ! command -v tar >/dev/null; then
-        tar_command="busybox tar"
-      fi
-      log Info "正在解压 Sing-Box 核心..."
-      if ${tar_command} -xf "${box_dir}/${file_kernel}.tar.gz" -C "${bin_dir}" >/dev/null; then
-        mv "${bin_dir}/sing-box-${latest_version#v}-${platform}-${arch}/sing-box" "${bin_dir}/${target_bin_name}"
-        if [ -f "${box_pid}" ]; then
-          rm -rf /data/adb/box/sing-box/cache.db
-          restart_box "$target_bin_name"
-        else
-          log Debug "${core_to_process} 无需重启."
-        fi
-      else
-        log Error "解压 ${box_dir}/${file_kernel}.tar.gz 失败."
-      fi
-      [ -d "${bin_dir}/sing-box-${latest_version#v}-${platform}-${arch}" ] && \
-        rm -r "${bin_dir}/sing-box-${latest_version#v}-${platform}-${arch}"
-      ;;
-    "v2fly"|"xray")
-      bin="xray"
-      if [ "${core_to_process}" != "xray" ]; then
-        bin="v2ray"
-      fi
-      unzip_command="unzip"
-      if ! command -v unzip >/dev/null; then
-        unzip_command="busybox unzip"
-      fi
-
-      mkdir -p "${bin_dir}/update"
-      log Info "正在解压 ${bin} 核心..."
-      if ${unzip_command} -oq "${box_dir}/${file_kernel}.zip" "${bin}" -d "${bin_dir}/update"; then
-        if mv "${bin_dir}/update/${bin}" "${bin_dir}/${core_to_process}"; then
-          true # 成功
-        else
-          log Error "移动核心失败."
-          rm -rf "${bin_dir}/update"
-          return 1
-        fi
-      else
-        log Error "解压 ${box_dir}/${file_kernel}.zip 失败."
-        rm -rf "${bin_dir}/update"
-        return 1
-      fi
-      rm -rf "${bin_dir}/update"
-      ;;
-    "hysteria")
-      true
-      ;;
     *)
-      log Error "<${core_to_process}> 未知的二进制文件."
+      log Error "核心 \"${core_to_process}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo/mihomo_smart，不再安装其他内核。"
       bin_name=$original_bin_name
       return 1
       ;;
@@ -1077,20 +864,15 @@ xkernel() {
   bin_name=$original_bin_name
 }
 upxui() {
-  if [[ "${bin_name}" == @(mihomo|sing-box) ]]; then
+  if [ "${bin_name}" = "mihomo" ]; then
     local ui_path
     local ui_url
-    if [ "${bin_name}" = "mihomo" ]; then
-      ui_path=$(busybox awk '!/^ *#/ && /^external-ui:/ {print $2; exit}' "${mihomo_config}" | sed "s/[\"']//g")
-      ui_url=$(busybox awk '!/^ *#/ && /^external-ui-url:/ {print $2; exit}' "${mihomo_config}" 2>/dev/null | sed "s/[\"']//g")
-    else
-      ui_path=$(busybox awk -F '"' '/"external_ui"/ {print $4}' "${sing_config}" | head -n 1)
-      ui_url=$(busybox awk -F '"' '/"external_ui_download_url"/ {print $4; exit}' "${sing_config}" 2>/dev/null)
-    fi
+    ui_path=$(busybox awk '!/^ *#/ && /^external-ui:/ {print $2; exit}' "${mihomo_config}" | sed "s/[\"']//g")
+    ui_url=$(busybox awk '!/^ *#/ && /^external-ui-url:/ {print $2; exit}' "${mihomo_config}" 2>/dev/null | sed "s/[\"']//g")
     
     if [ -z "${ui_path}" ]; then
       ui_path="./dashboard"
-      log Warning "配置文件中未找到 external-ui/external_ui 字段，使用默认路径: ${ui_path}"
+      log Warning "配置文件中未找到 external-ui 字段，使用默认路径: ${ui_path}"
     fi
     log Debug "配置文件中的 UI 路径: ${ui_path}"
     
@@ -1169,7 +951,7 @@ upxui() {
     fi
     return 0
   else
-    log Debug "${bin_name} 不支持面板"
+    require_mihomo_bin
     return 1
   fi
 }
@@ -1418,7 +1200,12 @@ webroot() {
   # Tailscale / core status plus toggles via the KernelSU/APatch ksu
   # bridge. Here we only inject the core panel URL into its
   # __BOX_PANEL_URL__ placeholder line; never overwrite the page.
-  ip_port=$(if [ "${bin_name}" = "mihomo" ]; then busybox awk '/external-controller:/ {print $2}' "${mihomo_config}"; else busybox awk -F'[:,]' '/"external_controller"/ {print $2":"$3}' "${sing_config}" | sed 's/^[ \t]*//;s/"//g'; fi;)
+  if [ "${bin_name}" = "mihomo" ]; then
+    ip_port=$(busybox awk '/external-controller:/ {print $2}' "${mihomo_config}" | sed "s/'//g")
+  else
+    ip_port=""
+    log Warning "bin_name=\"${bin_name}\" 已移除/不支持（sing-box/xray/v2fly/hysteria 已移除）：本版本只支持 mihomo，请将 settings.ini 的 bin_name 改回 \"mihomo\" 后再启动（未自动修改配置）。"
+  fi
   path_webroot="/data/adb/modules/box_for_root/webroot/index.html"
   if [ ! -f "$path_webroot" ] || ! grep -q '__BOX_PANEL_URL__' "$path_webroot"; then
     log Warning "WebUI 落地页不存在或无占位行，跳过注入: ${path_webroot}"
@@ -1426,7 +1213,7 @@ webroot() {
   fi
   # Normalize wildcard controller binds to loopback for the browser.
   ip_port=$(echo "$ip_port" | sed 's/^0\.0\.0\.0:/127.0.0.1:/;s/^\[::\]:/127.0.0.1:/')
-  if [[ "${bin_name}" = @(mihomo|sing-box) ]] && [ -n "$ip_port" ]; then
+  if [ "${bin_name}" = "mihomo" ] && [ -n "$ip_port" ]; then
     panel_url="http://${ip_port}/ui/"
   else
     panel_url=""
@@ -1532,15 +1319,14 @@ case "$1" in
     upyq
     upcurl
     upgeox_all
-    upkernels sing-box mihomo xray v2fly hysteria
-    for bin_name in "${bin_list[@]}"; do
-      upsubs
-      upxui
-    done
+    upkernels mihomo
+    bin_name="mihomo"
+    upsubs
+    upxui
     ;;
   *)
     log Error "$0 $1 未找到"
     log Info "用法: $0 {check|memcg|cpuset|blkio|geosub|geox|subs|upkernel [name]|upkernels [name...]|upgeox_all|upxui|upyq|upcurl|upcnip|reload|webroot|bond0|bond1|all}"
-    log Info "upkernel 支持的核心: sing-box, mihomo, mihomo_smart, xray, v2fly, hysteria"
+    log Info "upkernel 支持的核心: mihomo, mihomo_smart（sing-box/xray/v2fly/hysteria 已移除，只支持 mihomo）"
     ;;
 esac
