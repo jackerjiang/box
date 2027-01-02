@@ -1,4 +1,7 @@
 #### Changelog 1.2.8-mcp34 - 02-01-2027
+- NAT DNS链拆分+失败日志带stderr
+
+#### Changelog 1.2.8-mcp34 - 02-01-2027
 - 修 NAT DNS 链 owner 钩子问题（真机 mcp32/mcp33 确定性失败：`iptables -t nat -I PREROUTING -j NAT_DNS_FORWARD` 被拒，热点转发 DNS 劫持一直没生效）：owner 匹配只适用于 OUTPUT 钩子，含核心进程 owner 旁路规则的链不允许从 nat PREROUTING 跳入。NAT_DNS_FORWARD 与 NAT_DNS_HIJACK（含 IPv6 的 *6）拆两条链——`<base>_PRE` 挂 PREROUTING（无 owner 规则，管热点/转发流量），`<base>` 挂 OUTPUT（含 owner 旁路，管本机流量，核心本机 DNS 只走 OUTPUT 语义不变）；升级时清理旧版 PREROUTING 直跳 `<base>` 的残留跳转，disable 同步清理两条链与全部跳转
 - iptables 规则失败日志带 stderr：ensure_jump/ensure_rule_append/ensure_rule_insert/ensure_chain 失败时捕获命令 stderr（截 200 字符）一并打进日志，此前只记命令本身、定不了性
 
