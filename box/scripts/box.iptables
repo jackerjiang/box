@@ -48,11 +48,25 @@ chain_exists() {
   ${iptables} -t "${table_name}" -L "${chain_name}" >/dev/null 2>&1
 }
 
+# 自定义链规则下发失败计数（mcp32）：此前 ensure_rule_* 对自定义链
+# 失败一律 || true 强制成功，规则没装上也报「创建完成」。现计数
+# 汇总，enable 结束时非零退出并打汇总日志（前几条逐条打）。
+rule_fail_count=0
+note_rule_failure() {
+  rule_fail_count=$((rule_fail_count + 1))
+  if [ "${rule_fail_count}" -le 5 ]; then
+    log Error "iptables 规则下发失败: ${iptables} -t $*"
+  fi
+}
+
 ensure_chain() {
   local table_name="$1"
   local chain_name="$2"
+  # -N 在链已存在时必然失败，属预期，不计数；-F 失败是真失败。
   ${iptables} -t "${table_name}" -N "${chain_name}" >/dev/null 2>&1 || true
-  ${iptables} -t "${table_name}" -F "${chain_name}" >/dev/null 2>&1 || true
+  if ! ${iptables} -t "${table_name}" -F "${chain_name}" >/dev/null 2>&1; then
+    note_rule_failure "${table_name}" "-F" "${chain_name}"
+  fi
 }
 
 ensure_jump() {
@@ -60,7 +74,10 @@ ensure_jump() {
   local parent_chain="$2"
   local target_chain="$3"
   if ! ${iptables} -t "${table_name}" -C "${parent_chain}" -j "${target_chain}" >/dev/null 2>&1; then
-    ${iptables} -t "${table_name}" -I "${parent_chain}" -j "${target_chain}"
+    if ! ${iptables} -t "${table_name}" -I "${parent_chain}" -j "${target_chain}"; then
+      note_rule_failure "${table_name}" "-I" "${parent_chain} -j ${target_chain}"
+      return 1
+    fi
   fi
 }
 
@@ -96,11 +113,17 @@ ensure_rule_append() {
   # 自定义链每次启动都会先清空，直接追加即可，避免重复做 -C 检查。
   # 内置链仍需保留检查，避免规则重复累积。
   if is_box_custom_chain "${chain_name}"; then
-    ${iptables} -t "${table_name}" -A "${chain_name}" "$@" >/dev/null 2>&1 || true
+    if ! ${iptables} -t "${table_name}" -A "${chain_name}" "$@" >/dev/null 2>&1; then
+      note_rule_failure "${table_name}" "-A" "${chain_name} $*"
+      return 1
+    fi
     return 0
   fi
   if ! ${iptables} -t "${table_name}" -C "${chain_name}" "$@" >/dev/null 2>&1; then
-    ${iptables} -t "${table_name}" -A "${chain_name}" "$@"
+    if ! ${iptables} -t "${table_name}" -A "${chain_name}" "$@"; then
+      note_rule_failure "${table_name}" "-A" "${chain_name} $*"
+      return 1
+    fi
   fi
 }
 
@@ -110,11 +133,17 @@ ensure_rule_insert() {
   shift 2
   # 自定义链每次启动都会先清空，直接插入即可，避免重复做 -C 检查。
   if is_box_custom_chain "${chain_name}"; then
-    ${iptables} -t "${table_name}" -I "${chain_name}" "$@" >/dev/null 2>&1 || true
+    if ! ${iptables} -t "${table_name}" -I "${chain_name}" "$@" >/dev/null 2>&1; then
+      note_rule_failure "${table_name}" "-I" "${chain_name} $*"
+      return 1
+    fi
     return 0
   fi
   if ! ${iptables} -t "${table_name}" -C "${chain_name}" "$@" >/dev/null 2>&1; then
-    ${iptables} -t "${table_name}" -I "${chain_name}" "$@"
+    if ! ${iptables} -t "${table_name}" -I "${chain_name}" "$@"; then
+      note_rule_failure "${table_name}" "-I" "${chain_name} $*"
+      return 1
+    fi
   fi
 }
 
@@ -2336,6 +2365,114 @@ probe_user_group() {
   fi
 }
 
+# ---- 防断网门控（mcp32）----
+# 核心没起来（bin 缺失/不可执行、pid 不存活或 cmdline 不匹配、
+# controller 未监听）时装捕获规则会把流量导向死端口全机断网
+# （含 Tailscale）。enable/renew 装规则前硬门控，不满足中止并
+# 清理已装捕获规则、非零退出；disable 不门控（清理永远允许）；
+# TUN bypass 链不拆除（tailnet 豁免保留）。
+# 核心刚启动时 controller 可能还没监听，门控带重试等待
+# （BOX_GATE_TIMEOUT 秒，默认 10，mock 可调小）。
+core_controller_addr() {
+  case "${bin_name}" in
+    mihomo)
+      busybox awk '
+        /^external-controller(-tls)?:/ {
+          v=$2; gsub(/["'\''#].*$/, "", v); if (v != "") last=v
+        }
+        END { print last }' "${mihomo_config}" 2>/dev/null
+      ;;
+    sing-box)
+      busybox grep -o '"external_controller"[[:space:]]*:[[:space:]]*"[^"]*"' "${sing_config}" 2>/dev/null | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
+      ;;
+    *)
+      # xray/v2fly/hysteria 无 controller，只查 bin/pid。
+      printf ''
+      ;;
+  esac
+}
+
+controller_listening() {
+  local addr="$1" port hex
+  port="${addr##*:}"
+  case "${port}" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  hex=$(printf '%04X' "${port}")
+  # /proc/net/tcp{,6} 状态 0A = LISTEN；本地地址列形如 0100007F:2382
+  busybox grep -qiE "^[[:space:]]*[0-9]+: [0-9A-Fa-f]+:${hex} [0-9A-Fa-f]+:[0-9A-Fa-f]+ 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null
+}
+
+core_ready_once() {
+  local pid cmdline addr
+  if [ ! -x "${bin_path}" ]; then
+    gate_fail_reason="核心 bin 不存在或不可执行: ${bin_path}"
+    return 1
+  fi
+  pid=$(cat "${box_pid}" 2>/dev/null)
+  case "${pid}" in
+    ''|*[!0-9]*)
+      gate_fail_reason="核心 pid 文件缺失或无效: ${box_pid}"
+      return 1
+      ;;
+  esac
+  if ! kill -0 "${pid}" 2>/dev/null; then
+    gate_fail_reason="核心 pid ${pid} 不存活"
+    return 1
+  fi
+  cmdline=$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null)
+  case "${cmdline}" in
+    *"${bin_path}"*|*"${bin_name}"*)
+      ;;
+    *)
+      gate_fail_reason="核心 pid ${pid} cmdline 不匹配 ${bin_name}（疑似 pid 复用）"
+      return 1
+      ;;
+  esac
+  addr="$(core_controller_addr)"
+  if [ -n "${addr}" ] && ! controller_listening "${addr}"; then
+    gate_fail_reason="核心 controller ${addr} 未监听"
+    return 1
+  fi
+  gate_fail_reason=""
+  return 0
+}
+
+cleanup_capture_rules() {
+  # 只清捕获规则（redirect/tproxy 双栈），不碰 TUN bypass 链。
+  local current_iptables
+  for current_iptables in "$IPV" "$IP6V"; do
+    iptables="${current_iptables}"
+    stop_redirect > /dev/null 2>&1
+    stop_tproxy > /dev/null 2>&1
+  done
+}
+
+core_ready_gate() {
+  local timeout="${BOX_GATE_TIMEOUT:-10}" elapsed=0
+  case "${timeout}" in ''|*[!0-9]*) timeout=10 ;; esac
+  while :; do
+    if core_ready_once; then
+      return 0
+    fi
+    [ "${elapsed}" -ge "${timeout}" ] && break
+    sleep 1
+    elapsed=$((elapsed + 1))
+  done
+  log Error "防断网门控: ${gate_fail_reason}。中止装捕获规则并清理已装捕获规则（TUN bypass 链保留），避免流量导向死端口。"
+  cleanup_capture_rules
+  return 1
+}
+
+# enable 收尾：规则失败计数汇总，非零退出（不报假成功）。
+rule_failure_summary() {
+  if [ "${rule_fail_count}" -gt 0 ]; then
+    log Error "iptables 规则下发失败共 ${rule_fail_count} 条，规则不完整，请查上方失败行。"
+    return 1
+  fi
+  return 0
+}
+
 set_ipv6_conf_all() {
   local key="$1"
   local value="$2"
@@ -2880,8 +3017,12 @@ prepare_rule_apply() {
 }
 
 apply_redirect_family() {
-  if start_redirect; then
+  local fails_before="${rule_fail_count}" start_rc=0
+  start_redirect || start_rc=$?
+  if [ "${start_rc}" -eq 0 ] && [ "${rule_fail_count}" -eq "${fails_before}" ]; then
     log Info "${iptables} 透明代理规则创建完成。"
+  elif [ "${start_rc}" -eq 0 ]; then
+    log Error "${iptables} 透明代理规则创建不完整（失败 $((rule_fail_count - fails_before)) 条）。"
   else
     log Error "${iptables} 透明代理规则创建失败。"
     stop_redirect > /dev/null 2>&1
@@ -2889,8 +3030,12 @@ apply_redirect_family() {
 }
 
 apply_tproxy_family() {
-  if start_tproxy; then
+  local fails_before="${rule_fail_count}" start_rc=0
+  start_tproxy || start_rc=$?
+  if [ "${start_rc}" -eq 0 ] && [ "${rule_fail_count}" -eq "${fails_before}" ]; then
     log Info "${iptables} 透明代理规则创建完成。"
+  elif [ "${start_rc}" -eq 0 ]; then
+    log Error "${iptables} 透明代理规则创建不完整（失败 $((rule_fail_count - fails_before)) 条）。"
   else
     log Error "${iptables} 透明代理规则创建失败。"
     stop_tproxy > /dev/null 2>&1
@@ -2903,8 +3048,12 @@ apply_mixed_family() {
 }
 
 apply_enhance_family() {
-  if start_redirect && start_tproxy; then
+  local fails_before="${rule_fail_count}" start_rc=0
+  { start_redirect && start_tproxy; } || start_rc=$?
+  if [ "${start_rc}" -eq 0 ] && [ "${rule_fail_count}" -eq "${fails_before}" ]; then
     log Info "${iptables} 透明代理规则创建完成。"
+  elif [ "${start_rc}" -eq 0 ]; then
+    log Error "${iptables} 透明代理规则创建不完整（失败 $((rule_fail_count - fails_before)) 条）。"
   else
     log Error "${iptables} 透明代理规则创建失败。"
     stop_redirect > /dev/null 2>&1
@@ -2979,6 +3128,7 @@ fi
 if [[ "${network_mode}" == @(redirect|mixed|tproxy|enhance) ]]; then
   case "$1" in
     enable|renew)
+      core_ready_gate || exit 1
       apply_capability_downgrades
       box_etc
       prepare_rule_apply
@@ -3057,6 +3207,7 @@ if [[ "${network_mode}" == @(redirect|mixed|tproxy|enhance) ]]; then
           exit 1
         ;;
       esac
+      rule_failure_summary || exit 1
       runtime_save
       [ $1 = "renew" ] && log Debug "重启 iptables 透明代理规则完成。"
       bin_alive && log Info "${bin_name} 已连接。"
@@ -3084,6 +3235,7 @@ if [[ "${network_mode}" == @(redirect|mixed|tproxy|enhance) ]]; then
 else
   case "$1" in
     enable|renew)
+      core_ready_gate || exit 1
       apply_capability_downgrades
       box_etc
 
@@ -3107,6 +3259,7 @@ else
         log Warning "已禁用 IPv6。"
       fi
 
+      rule_failure_summary || exit 1
       runtime_save
       [ $1 = "renew" ] && log Info "重启 iptables TUN 规则完成。"
       bin_alive && log Info "${bin_name} 已连接。"

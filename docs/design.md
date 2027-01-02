@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp27（versionCode 2026122915）。
+> 状态截至 1.2.8-mcp32（versionCode 2027010205）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -36,7 +36,7 @@
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp27.zip`（diagnose_domain 复用 match_rule 求值；备份迁移导出/导入；TUN 设备名按核心配置解析/接口探测；经 MCP 恢复配置写权限；settings 权限热重读；WebUI 四视图）：
+- 当前包 `box-1.2.8-mcp32.zip`（多内核 mcp27 代码 + 防断网门控与假成功修复；mcp28 只-mihomo 与 mcp29 改名 Mihomo for Root 已撤销，mcp30/mcp31 为恢复版）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -378,7 +378,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp27）
+## 10. 演进记录（mcp1–mcp32）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -409,12 +409,18 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 
 | mcp25 | 37 | TUN 设备名解析修复：装链前 mihomo 只读顶层 tun 段 device/enable/stack（块式/行内）、sing-box 只读 type=tun 入站 interface_name（yq 优先、JSON/JSONC 扫描兜底）；解析不到从 ip link 探测常见 TUN 接口（排除 tailscale0、唯一候选才采用）；等待 12→30 秒，超时/装链/route 失败日志写期望设备+来源+配置值+实际接口列表；auto_modify=false 且 tun.enable 非 true（sing-box 无 tun 入站）明确警告手动开启 | 以交付消息为准 |
 | mcp26 | 37 | 备份迁移：box.backup export 打包 settings/核心配置/token/controller-secret/authkey/tailscale-state 到 Download（含 MANIFEST、600、含密钥警告）；import 校验清单（拒绝对路径/清单外文件）、导入前备份当前文件、恢复收紧权限并重启核心/MCP/Tailscale；WebUI 状态页加备份迁移分区（confirm 警告） | 以交付消息为准 |
-| mcp27 | 37 | diagnose_domain 一致性：复用 match_rule 本地求值（evalMatchRule 共用，含 RULE-SET/mrs、assume_defaults），顶层 matched/definite/assumptions/policy_chain 与 match_rule 逐字段一致、完整结果在 match_rule 字段，移除 possible_rule_matches，保留 active_connections/policy_groups_now，/rules 失败降级 rules_error | 以交付消息为准（当前） |
+| mcp27 | 37 | diagnose_domain 一致性：复用 match_rule 本地求值（evalMatchRule 共用，含 RULE-SET/mrs、assume_defaults），顶层 matched/definite/assumptions/policy_chain 与 match_rule 逐字段一致、完整结果在 match_rule 字段，移除 possible_rule_matches，保留 active_connections/policy_groups_now，/rules 失败降级 rules_error | 以交付消息为准 |
 
 ⚠️ 已取代哈希警告：mcp3 曾多次重打包
 （`4d61cb98`、`7c0e1f5d`、`b2bdfa8f`、`ffa0ebc8`、`1ebcf110`），
 其中 `ffa0ebc8` 曾刷入真机、`1ebcf110` 未刷入即被 mcp4 取代；
-mcp1–mcp11 包均已被后续版本取代，不要再刷。只认当前 mcp27
+| mcp28 | 37 | 只保留 mihomo、移除其他内核（净删约 1343 行） | 已撤销，勿刷 |
+| mcp29 | 37 | 全改名 Mihomo for Root（ID/目录/仓库/迁移）；真机核心未起 + TPROXY 死端口断网 | 已撤销，勿刷 |
+| mcp30 | 37 | 撤销改名恢复 Box（mcp28 状态） | 已被 mcp31 取代 |
+| mcp31 | 37 | 撤销只-mihomo，恢复多内核 mcp27 代码 | 以交付消息为准 |
+| mcp32 | 37 | 防断网门控（装捕获规则前查 bin/pid cmdline/controller，失败中止+清捕获规则、保留 TUN bypass、非零退出；disable 不门控）+ 假成功修复（reload 查 HTTP 码、geox/subs 退出码透传、iptables 规则失败计数汇总非零退出） | 以交付消息为准（当前） |
+
+mcp1–mcp11、mcp28、mcp29 包均已被后续版本取代，不要再刷。只认当前 mcp32
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态

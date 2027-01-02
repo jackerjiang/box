@@ -315,26 +315,26 @@ reload() {
   check
 
   case "${bin_name}" in
-    "mihomo")
-      endpoint="http://${ip_port}/configs?force=true"
-
-      if ${curl_command} -X PUT -H "Authorization: Bearer ${secret}" "${endpoint}" -d '{"path": "", "payload": ""}' 2>&1; then
-        log Info "${bin_name} 配置重载成功"
-        return 0
-      else
-        log Error "${bin_name} 配置重载失败 !"
+    "mihomo"|"sing-box")
+      if [ -z "${ip_port}" ]; then
+        log Error "${bin_name} 配置重载失败: 未解析到 controller 地址"
         return 1
       fi
-      ;;
-    "sing-box")
       endpoint="http://${ip_port}/configs?force=true"
-      if ${curl_command} -X PUT -H "Authorization: Bearer ${secret}" "${endpoint}" -d '{"path": "", "payload": ""}' 2>&1; then
-        log Info "${bin_name} 配置重载成功."
-        return 0
-      else
-        log Error "${bin_name} 配置重载失败 !"
-        return 1
-      fi
+      # 查 HTTP 状态码（mcp32）：此前只看 curl 退出码，401/500
+      # 也报「重载成功」。非 2xx 一律失败。
+      http_code=$(${curl_command} -sS -o /dev/null -w '%{http_code}' --max-time 10 -X PUT -H "Authorization: Bearer ${secret}" "${endpoint}" -d '{"path": "", "payload": ""}' 2>/dev/null)
+      curl_rc=$?
+      case "${http_code}" in
+        2*)
+          log Info "${bin_name} 配置重载成功 (HTTP ${http_code})"
+          return 0
+          ;;
+        *)
+          log Error "${bin_name} 配置重载失败 ! (HTTP ${http_code:-无响应}, curl 退出码 ${curl_rc})"
+          return 1
+          ;;
+      esac
       ;;
     "xray"|"v2fly"|"hysteria")
       if [ -f "${box_pid}" ]; then
@@ -465,11 +465,13 @@ upgeox() {
 
 upgeox_all() {
   local original_bin_name=$bin_name
+  local rc=0
   for core in mihomo sing-box xray v2fly; do
       bin_name=$core
-      upgeox
+      upgeox || rc=1
   done
   bin_name=$original_bin_name
+  return ${rc}
 }
 
 # 更新 mihomo 配置的 proxy-providers
@@ -1487,20 +1489,21 @@ case "$1" in
     $1
     ;;
   geosub)
+    # 失败透传（mcp32）：upgeox/reload 失败不再被掩盖为成功。
     upsubs || exit 1
-    upgeox
-    if [ -f "${box_pid}" ]; then
-      kill -0 "$(<"${box_pid}" 2>/dev/null)" && reload
+    upgeox || exit 1
+    if [ -f "${box_pid}" ] && kill -0 "$(<"${box_pid}" 2>/dev/null)"; then
+      reload || exit 1
     fi
     ;;
   geox|subs)
     if [ "$1" = "geox" ]; then
-      upgeox
+      upgeox || exit 1
     else
       upsubs || exit 1
     fi
-    if [ -f "${box_pid}" ]; then
-      kill -0 "$(<"${box_pid}" 2>/dev/null)" && reload
+    if [ -f "${box_pid}" ] && kill -0 "$(<"${box_pid}" 2>/dev/null)"; then
+      reload || exit 1
     fi
     ;;
   upkernel)
@@ -1511,7 +1514,7 @@ case "$1" in
     upkernels "$@"
     ;;
   upgeox_all)
-    upgeox_all
+    upgeox_all || exit 1
     ;;
   upxui)
     upxui
@@ -1523,7 +1526,7 @@ case "$1" in
     $1
     ;;
   reload)
-    reload
+    reload || exit 1
     ;;
   webroot)
     webroot
