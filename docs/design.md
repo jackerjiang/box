@@ -3,7 +3,7 @@
 > 正本位置：仓库内 `docs/design.md`。交付副本在
 > `~/workspace/your_files/boxproxy-mcp-design/boxproxy-box-mcp-design.md`，
 > 两份内容一致，修改时先改正本再同步副本。
-> 状态截至 1.2.8-mcp38（versionCode 2027010211）。
+> 状态截至 1.2.8-mcp32（versionCode 2027010205）。
 > 使用说明见 `docs/mcp.md` 与 `docs/tailscale.md`，本文记录设计与现状。
 
 ## 1. 仓库基线与发布状态
@@ -36,7 +36,7 @@
   match_rule 已判出 mrs 规则集，三域名命中对应规则集，
   skipped 从 34 降到 11-12（全是缺端口/IP/网络输入的规则，
   用户不用 GEOIP/GEOSITE）。
-- 当前包 `box-1.2.8-mcp38.zip`（多内核 + 防断网门控/假成功修复 + 下载校验/settings 报告与 0600 + NAT DNS 链拆分/失败日志带 stderr + pid 判断统一；mcp33 全局锁因真机自锁已于 mcp38 回退，start.sh 开机清理残留 box.lock；mcp28 只-mihomo 与 mcp29 改名 Mihomo for Root 已撤销，mcp30/mcp31 为恢复版）：
+- 当前包 `box-1.2.8-mcp32.zip`（多内核 mcp27 代码 + 防断网门控与假成功修复；mcp28 只-mihomo 与 mcp29 改名 Mihomo for Root 已撤销，mcp30/mcp31 为恢复版）：
   本文档随包分发，无法自引包哈希，大小/SHA-256 以交付消息与
   测试清单为准。
 
@@ -378,7 +378,7 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 - 包体积约 21.9 MB（Tailscale 两二进制 strip 后约 50 MB，
   压缩后约 +18 MB）。仅 arm64。
 
-## 10. 演进记录（mcp1–mcp38）
+## 10. 演进记录（mcp1–mcp32）
 
 | 版本 | 工具 | 内容 | 包 SHA-256（前 8 位） |
 | --- | --- | --- | --- |
@@ -418,15 +418,9 @@ Tailscale：`tailscale_enable=false`、`tailscale_hostname="box"`、
 | mcp29 | 37 | 全改名 Mihomo for Root（ID/目录/仓库/迁移）；真机核心未起 + TPROXY 死端口断网 | 已撤销，勿刷 |
 | mcp30 | 37 | 撤销改名恢复 Box（mcp28 状态） | 已被 mcp31 取代 |
 | mcp31 | 37 | 撤销只-mihomo，恢复多内核 mcp27 代码 | 以交付消息为准 |
-| mcp32 | 37 | 防断网门控（装捕获规则前查 bin/pid cmdline/controller，失败中止+清捕获规则、保留 TUN bypass、非零退出；disable 不门控）+ 假成功修复（reload 查 HTTP 码、geox/subs 退出码透传、iptables 规则失败计数汇总非零退出） | 以交付消息为准 |
-| mcp35 | 37 | pid 判断统一：全仓 pid 文件+cmdline 校验（box_core_pid/box_find_pids 等），清除 pidof/pgrep/pkill/killall 按名判断，Go corePid() 同口径，stop 强杀复查 | 以交付消息为准 |
-| mcp38 | 37 | 回退全局锁（mcp36/37 两修真机仍自锁+断网）：移除入口取锁/锁函数/token 前缀/MCP 独立进程组，开机清理残留 box.lock；保留下载校验/settings/NAT/pid 判断 | 以交付消息为准（当前） |
-| mcp37 | 37 | 锁自锁再修：同进程组重入、嵌套显式传 token、等待复查、MCP 独立进程组 | 已被 mcp38 回退，勿刷 |
-| mcp36 | 37 | 锁死锁修复：持有者为自身祖先时重入放行（token 丢失兜底）、开机清理残留锁、锁建于开机前判残留、INT/TERM 释放锁 | 以交付消息为准 |
-| mcp34 | 37 | NAT DNS 链拆分（PREROUTING 用无 owner 的 `<base>_PRE` 链、OUTPUT 用含 owner 的 `<base>` 链，修热点转发 DNS 跳转被内核拒；disable 同步清理）+ ensure_* 失败日志带 stderr | 以交付消息为准（当前） |
-| mcp33 | 37 | 全局锁 run/box.lock（mkdir 原子锁+owner pid/token、残留/超龄回收、清理类强制回收、嵌套 token 重入）+ pid cmdline 校验 + 下载校验（超时/临时文件/magic/原子替换、默认验 TLS 失败回退警告、Xray/v2fly .dgst sha256 比对）+ settings 未知/重复键报告与 0600 | 以交付消息为准 |
+| mcp32 | 37 | 防断网门控（装捕获规则前查 bin/pid cmdline/controller，失败中止+清捕获规则、保留 TUN bypass、非零退出；disable 不门控）+ 假成功修复（reload 查 HTTP 码、geox/subs 退出码透传、iptables 规则失败计数汇总非零退出） | 以交付消息为准（当前） |
 
-mcp1–mcp11、mcp28、mcp29 包均已被后续版本取代，不要再刷。只认当前 mcp38
+mcp1–mcp11、mcp28、mcp29 包均已被后续版本取代，不要再刷。只认当前 mcp32
 与后续新包哈希（以交付消息为准）。
 
 ## 11. 真机验证状态

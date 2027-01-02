@@ -475,7 +475,7 @@ func (s *Server) toolGetOverview(ctx context.Context, _ map[string]any) (any, er
 	if pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "box.pid")); err == nil {
 		if pid, err := strconv.Atoi(strings.TrimSpace(string(pidData))); err == nil && pid > 0 {
 			out["core_pid"] = pid
-			if _, ok := s.corePid(); ok {
+			if _, err := os.Stat(fmt.Sprintf("/proc/%d", pid)); err == nil {
 				out["core_running"] = true
 			}
 			if fi, err := os.Stat(filepath.Join(s.paths.runDir(), "box.pid")); err == nil {

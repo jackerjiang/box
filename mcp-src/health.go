@@ -51,9 +51,16 @@ func (s *Server) toolGetHealth(ctx context.Context, _ map[string]any) (any, erro
 	}
 
 	add("core_process", func() (string, string) {
-		pid, ok := s.corePid()
-		if !ok {
-			return "fail", fmt.Sprintf("核心 %s 未运行: pid 文件缺失/失效或 cmdline 不匹配 (run/box.pid)", bin)
+		pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "box.pid"))
+		if err != nil {
+			return "fail", fmt.Sprintf("核心 %s 未运行: 无 pid 文件 (run/box.pid)", bin)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(pidData)))
+		if err != nil || pid <= 0 {
+			return "fail", fmt.Sprintf("核心 %s pid 文件内容不合法", bin)
+		}
+		if _, err := os.Stat(fmt.Sprintf("/proc/%d", pid)); err != nil {
+			return "fail", fmt.Sprintf("核心 %s 进程不存在 (pid %d 已退出, pid 文件残留)", bin, pid)
 		}
 		return "pass", fmt.Sprintf("核心 %s 运行中 (pid %d)", bin, pid)
 	})

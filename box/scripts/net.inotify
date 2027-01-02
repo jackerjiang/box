@@ -251,8 +251,7 @@ check_stability_window() {
 }
 
 is_service_running() {
-  # pid cmdline 校验（mcp33）：settings 已 source，helper 可用；防 pid 复用误判在运行。
-  box_core_alive
+  [ -f "${BOX_PID_FILE}" ] && kill -0 "$(cat "${BOX_PID_FILE}" 2>/dev/null)" 2>/dev/null
 }
 
 start_service_if_needed() {

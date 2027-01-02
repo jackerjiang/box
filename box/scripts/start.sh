@@ -42,9 +42,15 @@ start_service() {
 }
 
 enable_iptables() {
-  # pid 文件+cmdline 校验（settings.ini 的 box_any_core_alive），
-  # 不按进程名猜；settings 未加载时回退 pid 文件存在性由门控兜底
-  if box_any_core_alive 2>/dev/null; then
+  PIDS=("mihomo" "xray" "sing-box" "v2fly")
+  PID=""
+  i=0
+  while [ -z "$PID" ] && [ "$i" -lt "${#PIDS[@]}" ]; do
+    PID=$($busybox pidof "${PIDS[$i]}")
+    i=$((i+1))
+  done
+
+  if [ -n "$PID" ]; then
     "${scripts_dir}/box.iptables" enable > "/dev/null" 2>&1
   fi
 }
@@ -60,20 +66,20 @@ net_inotifyd() {
 }
 
 start_inotifyd() {
-  # cmdline 含本模块 inotify 脚本的才是旧实例
-  for PID in $(box_find_pids "box.inotify" "net.inotify" 2>/dev/null); do
-    kill -9 "$PID" 2>/dev/null
+  PIDs=($($busybox pidof inotifyd))
+  for PID in "${PIDs[@]}"; do
+    if grep -q -e "box.inotify" -e "net.inotify" "/proc/$PID/cmdline"; then
+      kill -9 "$PID"
+    fi
+    # if grep -q "box.inotify" "/proc/$PID/cmdline"; then
+      # kill -9 "$PID"
+    # fi
   done
   inotifyd "${scripts_dir}/box.inotify" "${moddir}" > "/dev/null" 2>&1 &
   net_inotifyd
 }
 
 mkdir -p /data/adb/box/run/ /data/adb/box/run/state/ >/dev/null 2>&1 || true
-# settings.ini 含明文 token，存量安装开机收紧 0600（mcp33）
-chmod 600 /data/adb/box/settings.ini 2>/dev/null
-# 清理 mcp33-mcp37 全局锁残留目录（mcp38 已回退全局锁）：
-# 旧版残留 box.lock 不再有任何作用，开机直接删。
-rm -rf /data/adb/box/run/box.lock 2>/dev/null
 # Tailscale 独立于核心启停（同 MCP）：先于 MCP 启动，保证 MCP 经 tailnet 可达。
 # 受 settings.ini 的 tailscale_enable 控制，默认关闭。
 if [ -x "${moddir}/tailscale/box.tailscale" ]; then

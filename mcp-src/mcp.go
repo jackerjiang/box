@@ -33,8 +33,6 @@ type Server struct {
 	controller  *controllerClient
 	runner      commandRunner
 	coreUpCheck func() bool
-	// procRoot is /proc on device; tests point it at a fake tree.
-	procRoot string
 	// controllerHealthCheck probes controller /version; a field so
 	// tests can substitute it. Returns (healthy, detail).
 	controllerHealthCheck func(ctx context.Context) (bool, string)
@@ -56,7 +54,6 @@ func newServer(paths Paths, cfg *MCPConfig, token string) *Server {
 		paths:       paths,
 		cfg:         cfg,
 		token:       token,
-		procRoot:    "/proc",
 		startedAt:   time.Now(),
 		authLimiter: newAuthLimiter(),
 	}

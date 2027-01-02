@@ -1372,12 +1372,8 @@ func (s *Server) toolGetCoreMemory(ctx context.Context, _ map[string]any) (any, 
 		out["process_note"] = "box.pid 内容不合法"
 		return out, nil
 	}
-	if _, ok := s.corePid(); !ok {
-		out["process_note"] = "核心进程不存在或 cmdline 不匹配 (pid 已失效/复用)"
-		return out, nil
-	}
 	out["pid"] = pid
-	status, err := os.ReadFile(filepath.Join(s.procRoot, strconv.Itoa(pid), "status"))
+	status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
 	if err != nil {
 		out["process_note"] = "核心进程不存在 (pid 已失效)"
 		return out, nil

@@ -1,26 +1,5 @@
-#### Changelog 1.2.8-mcp38 - 02-01-2027
-- 回退全局锁
-
-#### Changelog 1.2.8-mcp38 - 02-01-2027
-- 回退全局锁（mcp33 引入，mcp36 祖先重入/mcp37 同进程组+显式 token 两修真机仍自锁：启停等满超时、启动后断网）：移除 service/tool/iptables 入口取锁、settings.ini 全部 box_lock 函数、嵌套调用 token 前缀与 MCP 脚本独立进程组，启停恢复 mcp32 前的直接执行；start.sh 开机清理旧版残留 run/box.lock 目录。保留 mcp33 下载校验/settings 报告与 0600、mcp34 NAT DNS 链拆分、mcp35 pid 判断统一
-
-#### Changelog 1.2.8-mcp37 - 02-01-2027
-- 全局锁自锁再修（mcp36 真机仍慢：box.service start 持锁、子进程等释放，祖先判定未生效）：重入判据扩为四层——token 一致、持有者为祖先、同进程组（owner 新增记录 pgid/sid，等待者 pgid 相同即重入，覆盖 su/管理器整棵进程树）、嵌套调用点显式传 token（service/tool/backup/inotify/start.sh 全部嵌套调用加 BOX_LOCK_TOKEN= 前缀，env 穿透 setsid/双 fork 脱离父链）；等待循环每轮复查可重入（owner 文件未写完时首次判不了不再等满超时）；/proc stat 字段解析改逐字段剥离（弃 set -- 切分，mksh 兼容）；stale 判定修序（owner 未写完的 5 秒宽限在 pid 空判残留之前，防并发误抢刚建的锁）；MCP 侧每脚本独立进程组（Setpgid），并发写工具不因同组误重入
-
-#### Changelog 1.2.8-mcp36 - 02-01-2027
-- 修全局锁死锁（真机重启后服务起不来，提示等待全局锁释放、持有者 box.service stop）：嵌套调用靠继承 BOX_LOCK_TOKEN 重入，但 token 在 inotifyd/管理器 su 等入口可能不传递，子进程等祖先释放锁而死锁；重启残留锁目录还在，refresh 的 stop 与随后的 start 连环等待。现三重兜底——持有者为自身或祖先进程时沿 ppid 链识别并重入放行（认领 token，释放仍由祖先负责）；start.sh 开机早期直接清理残留锁（此时无合法持有者）；锁创建时间早于本次开机时间（/proc/stat btime）判残留回收，pid 复用骗不过。service/tool/iptables 另加 INT/TERM trap 释放锁后退出，被杀不再留锁
-
-#### Changelog 1.2.8-mcp35 - 02-01-2027
-- pid 判断统一：全仓进程存活/状态判断统一走 pid 文件 + cmdline 校验（settings.ini 新增 box_core_pid/box_find_pids/box_stray_core_pids/box_any_core_alive/box_kill_stray_cores），清除 pidof/pgrep/pkill/killall 按进程名判断残留——service status/box_bin_status（含运行时间按 pid 查）、start_box 残留核心检测、stop_box/force_stop/box_bin_alive 只杀 cmdline 路径匹配的本模块核心（同名无关进程不再误杀）、stop_cron/box_run_crontab 只认 cmdline 含 crond -c <box_run>、box.tool restart_box、box.iptables bin_alive/probe_user_group/core_ready 门控、start.sh enable_iptables/start_inotifyd（cmdline 含 box.inotify/net.inotify）；MCP get_health core_process/get_overview core_running/get_core_memory/coreRunning 改 corePid() 校验 cmdline 含核心 bin（pid 复用不再报运行中）；MCP/Tailscale stop 强杀前复查仍是自身进程，防 pid 退出被复用误杀
-
-#### Changelog 1.2.8-mcp34 - 02-01-2027
-- 修 NAT DNS 链 owner 钩子问题（真机 mcp32/mcp33 确定性失败：`iptables -t nat -I PREROUTING -j NAT_DNS_FORWARD` 被拒，热点转发 DNS 劫持一直没生效）：owner 匹配只适用于 OUTPUT 钩子，含核心进程 owner 旁路规则的链不允许从 nat PREROUTING 跳入。NAT_DNS_FORWARD 与 NAT_DNS_HIJACK（含 IPv6 的 *6）拆两条链——`<base>_PRE` 挂 PREROUTING（无 owner 规则，管热点/转发流量），`<base>` 挂 OUTPUT（含 owner 旁路，管本机流量，核心本机 DNS 只走 OUTPUT 语义不变）；升级时清理旧版 PREROUTING 直跳 `<base>` 的残留跳转，disable 同步清理两条链与全部跳转
-- iptables 规则失败日志带 stderr：ensure_jump/ensure_rule_append/ensure_rule_insert/ensure_chain 失败时捕获命令 stderr（截 200 字符）一并打进日志，此前只记命令本身、定不了性
-
-#### Changelog 1.2.8-mcp33 - 02-01-2027
-- 全局锁：service/tool/iptables 写入口统一 run/box.lock（mkdir 原子锁，owner 记 pid/token/命令/时间；持有者 pid 已死或 cmdline 非 box 脚本的残留锁自动回收，存活持有者超龄 30 分钟回收，等待默认 180 秒超时报错不死等）；disable/stop/kcron 清理类短等后强制回收，残留锁卡不住清理；嵌套调用（service 调 tool/iptables、tool 调 service restart）靠继承 token 重入不自锁死；status/check 只读不取锁。pid 校验：box_pid 存活判定统一查 cmdline 含核心 bin（防 pid 复用误判/误杀，含 force_stop、stop_cron、cgroup、net.inotify）
-- 下载校验：upfile 改临时文件下载（不再先移走原文件），连接 15 秒/总超时默认 300 秒，非空 + 文件头 magic 校验（gz/zip/xz/ELF 按目标类型，配置/订阅/geo 拒绝 HTML 错误页）后同目录原子替换；默认校验证书，仅 TLS 类失败回退 --insecure/--no-check-certificate 并警告（GitHub API 同）；Xray/v2fly 上游 .dgst 有 SHA256 时下载后比对，不匹配拒绝替换，取不到只警告
-- settings：customize 增量合并前报告旧 settings.ini 的重复键与未知键（新版无此键、合并将丢弃，不再静默丢弃）；service start/restart 时重复键警告（后者覆盖前者）；settings.ini 权限收紧 0600（customize 安装后 + start.sh 开机，含 githubtoken 明文；WebUI/MCP 以 root 读不受影响）
+#### Changelog 1.2.8-mcp39 - 02-01-2027
+- 紧急回退：代码整体恢复到真机验证可用的 mcp32 状态（防断网门控+修假成功），撤销 mcp33-mcp38 的全局锁/下载校验/settings 报告/NAT 链拆分/pid 判断统一——全局锁在真机自死锁导致启停极慢、启动后断网，mcp36/mcp37 修复未解决、mcp38 回退锁后仍无法正常启动。仅版本号 bump 以便已装 mcp33-mcp38 的设备收到更新
 
 #### Changelog 1.2.8-mcp32 - 02-01-2027
 - 防断网门控：box.iptables enable/renew 装捕获规则前硬检查核心 bin 存在可执行、pid 存活且 cmdline 匹配（防 pid 复用）、mihomo/sing-box controller 已监听（无 controller 的 xray/v2fly/hysteria 只查 bin/pid），带 10 秒重试等核心初始化；不满足中止装规则、清理已装捕获规则（redirect/tproxy 双栈，TUN bypass 链保留保 tailnet 豁免）、非零退出，避免核心没起来时 TPROXY 把流量导向死端口全机断网。disable 不门控，清理永远允许

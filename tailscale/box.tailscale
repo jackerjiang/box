@@ -549,11 +549,11 @@ ts_stop_monitor() {
   if pid=$(ts_monitor_pid); then
     kill "${pid}" 2>/dev/null
     i=0
-    while [ "${i}" -lt 5 ] && ts_monitor_pid >/dev/null 2>&1; do
+    while [ "${i}" -lt 5 ] && kill -0 "${pid}" 2>/dev/null; do
       sleep 1
       i=$((i + 1))
     done
-    ts_monitor_pid >/dev/null 2>&1 && kill -9 "${pid}" 2>/dev/null
+    kill -9 "${pid}" 2>/dev/null
   fi
   rm -f "${monitor_pid_file}"
 }
@@ -689,11 +689,11 @@ ts_stop() {
   if pid=$(ts_pid); then
     kill "${pid}" 2>/dev/null
     i=0
-    while [ "${i}" -lt 5 ] && ts_pid >/dev/null 2>&1; do
+    while [ "${i}" -lt 5 ] && kill -0 "${pid}" 2>/dev/null; do
       sleep 1
       i=$((i + 1))
     done
-    ts_pid >/dev/null 2>&1 && kill -9 "${pid}" 2>/dev/null
+    kill -9 "${pid}" 2>/dev/null
     echo "tailscaled 已停止 (pid ${pid})。"
   else
     echo "tailscaled 未运行。"

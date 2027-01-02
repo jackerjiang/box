@@ -959,39 +959,19 @@ func (s *Server) restoreBackupFile(target, path, backupName string) error {
 	return os.Rename(tmpPath, path)
 }
 
-// corePid returns the core pid only if the pid file points at a
-// live process whose cmdline matches the configured core binary
-// (pid-file + cmdline, unified with shell box_core_alive; a reused
-// pid belonging to an unrelated process does not count).
-func (s *Server) corePid() (int, bool) {
+// coreRunning reports whether the core pid file points at a live
+// process. A field so tests can substitute it.
+func (s *Server) coreRunning() bool {
 	pidData, err := os.ReadFile(filepath.Join(s.paths.runDir(), "box.pid"))
 	if err != nil {
-		return 0, false
+		return false
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(pidData)))
 	if err != nil || pid <= 0 {
-		return 0, false
+		return false
 	}
-	cmdline, err := os.ReadFile(filepath.Join(s.procRoot, strconv.Itoa(pid), "cmdline"))
-	if err != nil {
-		return 0, false
-	}
-	bin := "mihomo"
-	if st, err := s.settings(); err == nil {
-		bin = st.get("bin_name", "mihomo")
-	}
-	cmd := strings.ReplaceAll(string(cmdline), "\x00", " ")
-	if strings.Contains(cmd, "/bin/"+bin) || strings.Contains(cmd, "/"+bin+" ") ||
-		strings.HasPrefix(cmd, bin+" ") || strings.Contains(cmd, " "+bin+" ") {
-		return pid, true
-	}
-	return 0, false
-}
-
-// coreRunning reports whether the core is running (validated pid).
-func (s *Server) coreRunning() bool {
-	_, ok := s.corePid()
-	return ok
+	_, err = os.Stat(fmt.Sprintf("/proc/%d", pid))
+	return err == nil
 }
 
 func (s *Server) waitCoreUp(timeout time.Duration) bool {

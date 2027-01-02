@@ -93,12 +93,11 @@ mcp_stop() {
   if pid=$(mcp_pid); then
     kill "${pid}" 2>/dev/null
     i=0
-    while [ "${i}" -lt 5 ] && mcp_pid >/dev/null 2>&1; do
+    while [ "${i}" -lt 5 ] && kill -0 "${pid}" 2>/dev/null; do
       sleep 1
       i=$((i + 1))
     done
-    # 仍是我们的进程才强杀，防 pid 已退出被复用误杀
-    mcp_pid >/dev/null 2>&1 && kill -9 "${pid}" 2>/dev/null
+    kill -9 "${pid}" 2>/dev/null
     echo "MCP 已停止 (pid ${pid})。"
   else
     echo "MCP 未运行。"

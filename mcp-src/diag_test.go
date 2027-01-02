@@ -136,22 +136,7 @@ proxy-groups:
 	if err := os.WriteFile(filepath.Join(srv.paths.runDir(), "mihomo.log"), []byte(coreLog), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// box.pid pointing at this test process for RSS, with a fake
-	// /proc cmdline matching the core binary (mcp35 validation;
-	// lists every core name so bin_name switches still match).
-	srv.procRoot = t.TempDir()
-	procPid := filepath.Join(srv.procRoot, fmt.Sprint(os.Getpid()))
-	if err := os.MkdirAll(procPid, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(procPid, "cmdline"),
-		[]byte("/data/adb/box/bin/mihomo\x00sing-box\x00xray\x00"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(procPid, "status"),
-		[]byte("Name:\tmihomo\nVmRSS:\t  20480 kB\nVmHWM:\t  30720 kB\nVmSize:\t 102400 kB\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	// box.pid pointing at this test process for RSS.
 	if err := os.WriteFile(filepath.Join(srv.paths.runDir(), "box.pid"),
 		[]byte(fmt.Sprintf("%d\n", os.Getpid())), 0o644); err != nil {
 		t.Fatal(err)
